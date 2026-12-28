@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from src.database.connection import session
+
+SCHEMA_VERSION = 3
+
+_MIGRATION_V1 = """
+CREATE TABLE IF NOT EXISTS downloads (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id        TEXT    NOT NULL UNIQUE,
+    source_url      TEXT    NOT NULL,
+    title           TEXT    NOT NULL,
+    artist          TEXT    NOT NULL DEFAULT '',
+    duration_sec    INTEGER NOT NULL DEFAULT 0,
+    file_path       TEXT    NOT NULL,
+    file_size_bytes INTEGER NOT NULL DEFAULT 0,
+    audio_format    TEXT    NOT NULL DEFAULT 'mp3',
+    bitrate_kbps    INTEGER NOT NULL DEFAULT 192,
+    thumbnail_url   TEXT,
+    playlist_id     TEXT,
+    playlist_index  INTEGER,
+    status          TEXT    NOT NULL DEFAULT 'completed'
+                            CHECK (status IN ('pending', 'downloading', 'completed', 'failed', 'missing')),
+    error_message   TEXT,
+    download_count  INTEGER NOT NULL DEFAULT 1,
+    play_count      INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT    NOT NULL,
+    updated_at      TEXT    NOT NULL,
+    last_played_at  TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_downloads_status
+    ON downloads (status);
+
+CREATE INDEX IF NOT EXISTS idx_downloads_created_at
+    ON downloads (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_downloads_playlist
+    ON downloads (playlist_id, playlist_index);
+"""
+
+
+def _table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
+    rows = conn.execute(f"PRAGMA table_info({table_name});").fetchall()
+    return {str(row["name"]) for row in rows}
+
+
+def _apply_migration_v2(conn: sqlite3.Connection) -> None:
+    cols = _table_columns(conn, "downloads")
+    if "media_type" not in cols:
+        conn.execute("ALTER TABLE downloads ADD COLUMN media_type TEXT NOT NULL DEFAULT 'audio';")
+    if "quality_label" not in cols:
+        conn.execute("ALTER TABLE downloads ADD COLUMN quality_label TEXT NOT NULL DEFAULT '';")
+    conn.execute("PRAGMA user_version = 2;")
+
+
+_MIGRATION_V3 = """
+CREATE TABLE IF NOT EXISTS playlists (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+    created_at  TEXT    NOT NULL,
+    updated_at  TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS playlist_items (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    playlist_id     INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    file_path       TEXT    NOT NULL,
+    normalized_path TEXT    NOT NULL,
+    title           TEXT    NOT NULL DEFAULT '',
+    artist          TEXT    NOT NULL DEFAULT '',
+    duration_sec    INTEGER NOT NULL DEFAULT 0,
+    position        INTEGER NOT NULL,
+    added_at        TEXT    NOT NULL,
+    UNIQUE(playlist_id, normalized_path)
+);
+
+CREATE INDEX IF NOT EXISTS idx_playlist_items_order
+    ON playlist_items (playlist_id, position);
+"""
+
+
+def _apply_migration_v3(conn: sqlite3.Connection) -> None:
+    conn.executescript(_MIGRATION_V3)
+    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
+
+
+def run_migrations(db_path: Path) -> int:
+    """Apply pending schema migrations tracked via PRAGMA user_version."""
+    with session(db_path) as conn:
+        # WAL mode persists in the DB file header; set once here to avoid per-query write locks.
+        conn.execute("PRAGMA journal_mode = WAL;")
+        current = int(conn.execute("PRAGMA user_version;").fetchone()[0])
+        if current < 1:
+            conn.executescript(_MIGRATION_V1)
+            conn.execute("PRAGMA user_version = 1;")
+            current = 1
+        if current < 2:
+            _apply_migration_v2(conn)
+            current = 2
+        if current < 3:
+            _apply_migration_v3(conn)
+            current = 3
+    return current

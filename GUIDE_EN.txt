@@ -1,0 +1,57 @@
+========================================================
+  YouTube Music Desktop (Windows 64-bit - Portable)
+  (Vietnamese version: HUONG_DAN.txt)
+========================================================
+
+1. HOW TO RUN
+--------------------------------------------------------
+- Extract the ENTIRE "YTMusicDesktop" folder to a writable
+  location (e.g., D:\Apps\YTMusicDesktop or Desktop\YTMusicDesktop).
+- DO NOT place it inside C:\Program Files\ (the app needs write
+  permission to store settings, history, and downloads next to the .exe).
+- DO NOT copy only YTMusicDesktop.exe — keep the "_internal" folder
+  alongside it.
+- Launch "YTMusicDesktop.exe" to start using the app.
+
+  (No need to install Python, FFmpeg, Node.js, or Deno — all
+   required components are bundled inside.)
+
+2. QUICK FEATURES OVERVIEW
+--------------------------------------------------------
+- Paste a YouTube video or playlist URL to preview and download
+  Music (MP3) or Video (MP4 / MKV / WEBM, optional subtitles).
+- Smart caching plays already-downloaded items instantly.
+- Queue & prefetch downloads with pause, cancel, retry, and bulk actions.
+- Local Media browser & custom audio Playlists (.mp3, .wav, .flac, .m4a, .ogg, .aac).
+- Switch Language (English / Vietnamese) and Theme (Dark / Light) in Settings.
+
+3. WINDOWS SMARTSCREEN WARNING
+--------------------------------------------------------
+Because the .exe is not code-signed, Windows may show
+"Windows protected your PC" on first launch. If you trust the source:
+  Click "More info" -> "Run anyway".
+
+4. WHERE IS YOUR PERSONAL DATA STORED?
+--------------------------------------------------------
+The app runs in Portable mode and automatically creates these items
+inside the YTMusicDesktop folder:
+  - config.json   (application settings)
+  - app.db        (download history & playlists)
+  - downloads\    (default folder for downloaded music/videos)
+  - logs\app.log  (error log for troubleshooting)
+
+5. TROUBLESHOOTING
+--------------------------------------------------------
+- "Confirm you're not a bot" or HTTP 429 errors:
+  1) Wait a few minutes and try again, OR
+  2) Export a cookies.txt file (Netscape format) from a browser signed
+     into YouTube, then open Settings -> Cookie file (cookies.txt).
+  * Note: Reading cookies directly from modern Chrome/Edge on Windows
+    may fail due to DPAPI/App-Bound encryption; prefer cookies.txt.
+
+- Downloads stop working after some time:
+  YouTube frequently changes its extraction mechanism. Please update
+  to a newer release of the application to get the latest yt-dlp.
+
+- App fails to open / reporting a bug:
+  Check logs\app.log inside the application folder.

@@ -1,0 +1,75 @@
+# Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Runtime & personal user data
+downloads/
+download/
+logs/
+log
+*.log
+*.db
+*.db-wal
+*.db-shm
+config.json
+config.json.bak
+cookies.txt
+*cookies*.txt
+.write_test
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Build, packaging & release artifacts
+build/
+dist/
+release/
+.build_data_backup/
+*.spec.bak
+*.zip
+*.7z
+*.sha256
+
+# Local tool binaries (large files — download locally, do not commit)
+# tool/README.md remains tracked.
+tool/*.exe
+tool/*.dll
+tool/*.7z
+tool/*.zip
+
+# AI assistant, agent workflows, skills & code-review graph
+.agents/
+.agent/
+.claude/
+.codex/
+.cursor/
+.gemini/
+.code-review-graph/
+.code-review-graphignore
+.taste-skill/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+skills-lock.json
+review_code_tutorial.md
+
+# IDE & OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+Thumbs.db
+desktop.ini
+.DS_Store

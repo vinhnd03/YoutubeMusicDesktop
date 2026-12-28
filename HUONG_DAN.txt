@@ -1,0 +1,58 @@
+========================================================
+  YouTube Music Desktop (Windows 64-bit - Portable)
+  (English version: GUIDE_EN.txt)
+========================================================
+
+1. CÁCH CHẠY ỨNG DỤNG
+--------------------------------------------------------
+- Giải nén TOÀN BỘ thư mục "YTMusicDesktop" ra nơi có quyền ghi
+  (ví dụ: D:\Apps\YTMusicDesktop hoặc Desktop\YTMusicDesktop).
+- KHÔNG đặt trong C:\Program Files\ (ứng dụng cần quyền ghi để lưu
+  cấu hình, lịch sử và file tải về cạnh file .exe).
+- KHÔNG chỉ copy riêng file YTMusicDesktop.exe — phải giữ nguyên
+  thư mục "_internal" đi kèm.
+- Mở "YTMusicDesktop.exe" để sử dụng.
+
+  (Không cần cài Python, FFmpeg, Node.js hay Deno — mọi thành phần
+   đã được đóng gói sẵn bên trong.)
+
+2. TỔNG QUAN TÍNH NĂNG NHANH
+--------------------------------------------------------
+- Dán link video hoặc playlist YouTube để xem trước và tải
+  Nhạc (MP3) hoặc Video (MP4 / MKV / WEBM, tùy chọn phụ đề).
+- Bộ nhớ đệm thông minh (Smart Caching) phát ngay bài đã tải.
+- Hàng đợi & tải trước (Prefetch) hỗ trợ tạm dừng/hủy/thử lại và chọn hàng loạt.
+- Duyệt Media trên máy & quản lý Playlist âm thanh (.mp3, .wav, .flac, .m4a, .ogg, .aac).
+- Chuyển đổi Ngôn ngữ (Tiếng Việt / English) và Giao diện (Tối / Sáng) trong Cài đặt.
+
+3. CẢNH BÁO WINDOWS SMARTSCREEN
+--------------------------------------------------------
+Do file .exe chưa có chữ ký số (code signing), lần đầu mở Windows
+có thể hiện "Windows protected your PC". Nếu bạn tin tưởng nguồn tải:
+  Nhấn "More info" -> "Run anyway".
+
+4. DỮ LIỆU CÁ NHÂN ĐƯỢC LƯU Ở ĐÂU?
+--------------------------------------------------------
+Ứng dụng chạy ở chế độ Portable, tự tạo các mục sau ngay trong
+thư mục YTMusicDesktop khi sử dụng:
+  - config.json   (cài đặt ứng dụng)
+  - app.db        (lịch sử tải & playlist)
+  - downloads\    (thư mục nhạc/video tải về mặc định)
+  - logs\app.log  (nhật ký lỗi để kiểm tra khi có sự cố)
+
+5. KHẮC PHỤC LỖI THƯỜNG GẶP
+--------------------------------------------------------
+- Lỗi "YouTube yêu cầu xác minh không phải bot" hoặc HTTP 429:
+  1) Đợi ít phút rồi thử lại, HOẶC
+  2) Xuất file cookies.txt (định dạng Netscape) từ trình duyệt đang
+     đăng nhập YouTube, rồi vào Cài đặt -> File cookie (cookies.txt).
+  * Lưu ý: Tùy chọn "Cookie trình duyệt" với Chrome/Edge mới trên
+    Windows có thể lỗi do bảo mật DPAPI/App-Bound; nên ưu tiên dùng
+    file cookies.txt.
+
+- Lỗi tải YouTube sau một thời gian dài sử dụng:
+  YouTube thường xuyên thay đổi cơ chế tải. Hãy cập nhật bản phát
+  hành mới của ứng dụng để có yt-dlp mới nhất.
+
+- Lỗi không mở được / cần báo lỗi:
+  Kiểm tra file logs\app.log trong thư mục ứng dụng.

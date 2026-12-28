@@ -1,0 +1,170 @@
+<#
+.SYNOPSIS
+    Build a clean, shareable portable release of YouTube Music Desktop into release\.
+
+.DESCRIPTION
+    Never touches personal dist\YTMusicDesktop\ data. Runs pytest, builds into
+    release\YTMusicDesktop\ using PyInstaller, verifies required binaries and
+    absence of personal user data, copies end-user docs/licenses, and creates
+    a portable .zip archive with SHA-256 checksum.
+
+.PARAMETER Version
+    Release version label used in the zip filename (default: 1.0.0).
+
+.PARAMETER SkipTests
+    Skip running pytest before building.
+#>
+[CmdletBinding()]
+param(
+    [string]$Version = "1.0.0",
+    [switch]$SkipTests
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$PyInstaller = Join-Path $ProjectRoot ".venv\Scripts\pyinstaller.exe"
+$PytestExe = Join-Path $ProjectRoot ".venv\Scripts\pytest.exe"
+$SpecFile = Join-Path $ProjectRoot "build.spec"
+$ToolDir = Join-Path $ProjectRoot "tool"
+
+$ReleaseRoot = Join-Path $ProjectRoot "release"
+$WorkDir = Join-Path $ReleaseRoot "_work"
+$AppDir = Join-Path $ReleaseRoot "YTMusicDesktop"
+$ExePath = Join-Path $AppDir "YTMusicDesktop.exe"
+$ZipName = "YTMusicDesktop-v$Version-win64-portable.zip"
+$ZipPath = Join-Path $ReleaseRoot $ZipName
+
+$RequiredTools = @("ffmpeg.exe", "ffprobe.exe", "deno.exe")
+$ForbiddenDataItems = @("app.db", "app.db-wal", "app.db-shm", "config.json", "download", "downloads", "logs")
+$ReleaseDocs = @("HUONG_DAN.txt", "GUIDE_EN.txt", "LICENSE", "THIRD_PARTY_NOTICES.md")
+
+$StartTime = Get-Date
+
+function Write-Info { param([string]$Message) Write-Output "[INFO] $Message" }
+function Write-Ok   { param([string]$Message) Write-Output "[OK] $Message" }
+
+Push-Location $ProjectRoot
+try {
+    Write-Info "Building clean portable release v$Version into release\"
+
+    if (-not (Test-Path $PyInstaller)) {
+        throw "PyInstaller not found at $PyInstaller. Install requirements-dev.txt first."
+    }
+    if (-not (Test-Path $SpecFile)) {
+        throw "Spec file not found at $SpecFile."
+    }
+
+    foreach ($tool in $RequiredTools) {
+        $toolPath = Join-Path $ToolDir $tool
+        if (-not (Test-Path $toolPath)) {
+            throw "Required tool missing in tool\: $tool"
+        }
+    }
+    Write-Ok ("All required tools present: " + ($RequiredTools -join ", "))
+
+    if (-not $SkipTests) {
+        if (Test-Path $PytestExe) {
+            Write-Info "Running pytest..."
+            & $PytestExe -q
+            if ($LASTEXITCODE -ne 0) {
+                throw "Tests failed (exit code $LASTEXITCODE)."
+            }
+            Write-Ok "All tests passed"
+        }
+        else {
+            throw "pytest.exe not found at $PytestExe."
+        }
+    }
+
+    if (Test-Path $AppDir) {
+        Write-Info "Cleaning previous release\YTMusicDesktop\..."
+        Remove-Item -Path $AppDir -Recurse -Force
+    }
+    if (Test-Path $WorkDir) {
+        Remove-Item -Path $WorkDir -Recurse -Force
+    }
+    if (Test-Path $ZipPath) {
+        Remove-Item -Path $ZipPath -Force
+    }
+    New-Item -ItemType Directory -Path $ReleaseRoot -Force | Out-Null
+
+    Write-Info "Running PyInstaller (isolated release output)..."
+    & $PyInstaller $SpecFile --noconfirm --clean --distpath $ReleaseRoot --workpath $WorkDir
+    if ($LASTEXITCODE -ne 0) {
+        throw "PyInstaller failed with exit code $LASTEXITCODE."
+    }
+
+    if (-not (Test-Path $ExePath)) {
+        throw "Expected executable missing: $ExePath"
+    }
+
+    # Copy end-user documentation and license notices
+    foreach ($doc in $ReleaseDocs) {
+        $src = Join-Path $ProjectRoot $doc
+        if (-not (Test-Path $src)) {
+            throw "Release doc missing: $src"
+        }
+        Copy-Item -Path $src -Destination (Join-Path $AppDir $doc) -Force
+    }
+    Write-Ok ("Copied release docs: " + ($ReleaseDocs -join ", "))
+
+    # Verify bundled binaries and assets
+    $internalTool = Join-Path $AppDir "_internal\tool"
+    foreach ($tool in $RequiredTools) {
+        if (-not (Test-Path (Join-Path $internalTool $tool))) {
+            throw "Bundled tool missing from release: $internalTool\$tool"
+        }
+    }
+    foreach ($rel in @("_internal\styles\dark.qss", "_internal\styles\light.qss", "_internal\resources\app_icon.ico", "_internal\yt_dlp_ejs")) {
+        if (-not (Test-Path (Join-Path $AppDir $rel))) {
+            throw "Expected bundled asset missing: $rel"
+        }
+    }
+
+    # Verify zero personal user data leaked into release directory
+    foreach ($item in $ForbiddenDataItems) {
+        if (Test-Path (Join-Path $AppDir $item)) {
+            throw "Personal/runtime data detected in release folder: $item"
+        }
+    }
+    Write-Ok "Verified release bundle integrity and zero personal data"
+
+    # Remove PyInstaller work directory so release\ stays clean
+    if (Test-Path $WorkDir) {
+        Remove-Item -Path $WorkDir -Recurse -Force
+    }
+
+    # Compress portable folder into zip preserving top-level YTMusicDesktop\ directory
+    Write-Info "Creating portable archive: $ZipName ..."
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::CreateFromDirectory(
+        $AppDir,
+        $ZipPath,
+        [System.IO.Compression.CompressionLevel]::Optimal,
+        $true
+    )
+
+    $zipInfo = Get-Item $ZipPath
+    $zipSizeMB = [math]::Round($zipInfo.Length / 1MB, 2)
+    $sha256 = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLower()
+    $elapsed = [math]::Round(((Get-Date) - $StartTime).TotalSeconds, 1)
+
+    $shaFile = "$ZipPath.sha256"
+    "$sha256 *$ZipName" | Set-Content -Path $shaFile -Encoding ascii
+
+    Write-Ok "Release completed in ${elapsed}s"
+    Write-Output "  Folder : $AppDir"
+    Write-Output "  Archive: $ZipPath ($zipSizeMB MB)"
+    Write-Output "  SHA256 : $sha256"
+    Write-Output "  Check  : $shaFile"
+    exit 0
+}
+catch {
+    Write-Output "[!] Release error: $_"
+    exit 1
+}
+finally {
+    Pop-Location
+}

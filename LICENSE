@@ -1,0 +1,18 @@
+YouTube Music Desktop — License Notice
+
+This application bundles and links third-party open-source components, including
+PyQt6 (licensed under GPLv3 / commercial) and FFmpeg (licensed under GPL/LGPL
+depending on build configuration).
+
+Accordingly, distribution of the packaged binary bundle is provided under the
+terms of the GNU General Public License v3.0 (GPL-3.0) where applicable to the
+combined work.
+
+Full GPL-3.0 license text: https://www.gnu.org/licenses/gpl-3.0.html
+
+See THIRD_PARTY_NOTICES.md for the list of bundled third-party software and
+their respective licenses and upstream sources.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.

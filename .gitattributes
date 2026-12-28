@@ -1,0 +1,28 @@
+# Normalize text line endings
+* text=auto
+
+# Source & docs
+*.py text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.qss text eol=lf
+*.ini text eol=lf
+*.spec text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+
+# Windows scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.exe binary
+*.dll binary
+*.zip binary
+*.7z binary
