@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 VALID_BITRATES = (128, 192, 256, 320)
+VALID_AUDIO_FORMATS = ("mp3", "m4a", "opus", "flac")
 VALID_THEMES = ("dark", "light")
 VALID_LANGUAGES = ("vi", "en")
 VALID_MEDIA_MODES = ("audio", "video")
@@ -21,7 +22,7 @@ EQ_PRESETS: dict[str, tuple[float, float, float, float, float]] = {
     "acoustic": (3.0, 1.5, 1.0, 2.5, 3.0),
     "rock": (4.5, 2.0, -1.0, 2.5, 4.5),
 }
-LOCAL_MEDIA_EXTENSIONS = (".mp3", ".mp4", ".webp")
+LOCAL_MEDIA_EXTENSIONS = (".mp3", ".wav", ".flac", ".m4a", ".ogg", ".aac", ".mp4", ".webp")
 LOCAL_AUDIO_EXTENSIONS = (".mp3", ".wav", ".flac", ".m4a", ".ogg", ".aac")
 
 
@@ -37,7 +38,7 @@ class DownloadStatus(str, Enum):
 
 @dataclass
 class AppConfig:
-    schema_version: int = 3
+    schema_version: int = 4
     download_mode: str = "audio"
     download_dir: str = "downloads"
     audio_format: str = "mp3"
@@ -83,6 +84,16 @@ class AppConfig:
     loudness_target_lufs: float = -14.0
     lyrics_auto_fetch: bool = True
     ytdlp_prefer_external_binary: bool = True
+    local_scan_recursive: bool = False
+    tray_notifications_enabled: bool = True
+    start_with_windows: bool = False
+    playlist_create_subfolder: bool = False
+    download_rate_limit_kbps: int = 0
+    proxy_url: str = ""
+    sponsorblock_enabled: bool = False
+    sponsorblock_categories: str = "music_offtopic,sponsor,intro,outro"
+    download_loudnorm_enabled: bool = False
+    auto_create_local_playlist: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -97,6 +108,8 @@ class AppConfig:
 
         if merged["download_mode"] not in VALID_MEDIA_MODES:
             merged["download_mode"] = defaults["download_mode"]
+        audio_fmt = str(merged["audio_format"] or "mp3").strip().lower()
+        merged["audio_format"] = audio_fmt if audio_fmt in VALID_AUDIO_FORMATS else defaults["audio_format"]
         if merged["bitrate_kbps"] not in VALID_BITRATES:
             merged["bitrate_kbps"] = defaults["bitrate_kbps"]
         if merged["video_format"] not in VALID_VIDEO_FORMATS:
@@ -126,6 +139,22 @@ class AppConfig:
         merged["loudness_norm_enabled"] = bool(merged["loudness_norm_enabled"])
         merged["lyrics_auto_fetch"] = bool(merged["lyrics_auto_fetch"])
         merged["ytdlp_prefer_external_binary"] = bool(merged["ytdlp_prefer_external_binary"])
+        merged["local_scan_recursive"] = bool(merged["local_scan_recursive"])
+        merged["tray_notifications_enabled"] = bool(merged["tray_notifications_enabled"])
+        merged["start_with_windows"] = bool(merged["start_with_windows"])
+        merged["playlist_create_subfolder"] = bool(merged["playlist_create_subfolder"])
+        merged["sponsorblock_enabled"] = bool(merged["sponsorblock_enabled"])
+        merged["download_loudnorm_enabled"] = bool(merged["download_loudnorm_enabled"])
+        merged["auto_create_local_playlist"] = bool(merged["auto_create_local_playlist"])
+        merged["proxy_url"] = str(merged["proxy_url"] or "").strip()
+        merged["sponsorblock_categories"] = (
+            str(merged["sponsorblock_categories"] or defaults["sponsorblock_categories"]).strip()
+            or defaults["sponsorblock_categories"]
+        )
+        try:
+            merged["download_rate_limit_kbps"] = max(0, min(100_000, int(merged["download_rate_limit_kbps"])))
+        except (TypeError, ValueError):
+            merged["download_rate_limit_kbps"] = 0
         merged["local_music_dir"] = str(merged["local_music_dir"] or "").strip()
         merged["audio_output_device_id"] = str(merged["audio_output_device_id"] or "").strip()
         merged["subtitle_langs"] = str(merged["subtitle_langs"] or "vi,en").strip() or "vi,en"

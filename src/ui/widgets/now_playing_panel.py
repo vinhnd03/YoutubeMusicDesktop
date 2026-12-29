@@ -376,12 +376,15 @@ class NowPlayingPanel(QWidget):
         self._sleep_timer.timeout.connect(self._on_sleep_tick)
 
         root = QHBoxLayout(self)
-        root.setContentsMargins(20, 18, 20, 18)
-        root.setSpacing(24)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(18)
+        self._root_layout = root
 
         # Left column: Spinning Picture Disc / Embedded Video Stage
         stage_card = QFrame(self)
         stage_card.setObjectName("nowPlayingStageCard")
+        stage_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._stage_card = stage_card
         stage_layout = QVBoxLayout(stage_card)
         stage_layout.setContentsMargins(14, 14, 14, 14)
         stage_layout.setSpacing(10)
@@ -402,10 +405,13 @@ class NowPlayingPanel(QWidget):
         # Right column: Track Info + Controls + Up Next queue
         right_col = QVBoxLayout()
         right_col.setSpacing(12)
+        self._right_col = right_col
+        self._is_video_mode = False
 
         # Track Info Card
         info_card = QFrame(self)
         info_card.setObjectName("nowPlayingInfoCard")
+        info_card.setMinimumWidth(404)
         info_card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         info_layout = QVBoxLayout(info_card)
         info_layout.setContentsMargins(18, 12, 18, 12)
@@ -533,7 +539,7 @@ class NowPlayingPanel(QWidget):
         self._speed_label = QLabel(tr("np.speed_label"), info_card)
         self._speed_label.setObjectName("mutedLabel")
         self.speed_combo = NoWheelComboBox(info_card)
-        self.speed_combo.setMinimumWidth(92)
+        self.speed_combo.setMinimumWidth(78)
         for rate in _PLAYBACK_RATES:
             label = "1.0x" if rate == 1.0 else f"{rate:g}x"
             self.speed_combo.addItem(label, rate)
@@ -541,7 +547,7 @@ class NowPlayingPanel(QWidget):
         self.speed_combo.currentIndexChanged.connect(self._on_speed_changed)
 
         self.sleep_combo = NoWheelComboBox(info_card)
-        self.sleep_combo.setMinimumWidth(164)
+        self.sleep_combo.setMinimumWidth(148)
         for key, mins in _SLEEP_OPTIONS:
             self.sleep_combo.addItem(tr(key), mins)
         self.sleep_combo.setToolTip(tr("np.sleep_tip"))
@@ -670,8 +676,32 @@ class NowPlayingPanel(QWidget):
 
         root.addWidget(stage_card, stretch=4)
         root.addLayout(right_col, stretch=6)
+        self._apply_stage_balance(is_video=False)
 
         self.apply_icon_theme(theme)
+
+    def _apply_stage_balance(self, is_video: bool) -> None:
+        self._is_video_mode = bool(is_video)
+        if self._is_video_mode:
+            # Give 16:9 video widescreen priority (~65/35) while keeping controls comfortably wide.
+            self._root_layout.setStretchFactor(self._stage_card, 13)
+            self._root_layout.setStretchFactor(self._right_col, 7)
+            self._stage_hint_label.hide()
+            self._stage_card.layout().setContentsMargins(10, 10, 10, 10)  # type: ignore[union-attr]
+        else:
+            # Square vinyl disc looks balanced at 40/60.
+            self._root_layout.setStretchFactor(self._stage_card, 4)
+            self._root_layout.setStretchFactor(self._right_col, 6)
+            self._stage_hint_label.show()
+            self._stage_card.layout().setContentsMargins(14, 14, 14, 14)  # type: ignore[union-attr]
+
+    def _sync_stage_status_text(self) -> None:
+        if self._current_track is None:
+            text = tr("np.stage_idle")
+        else:
+            text = tr("np.stage_playing") if self._is_playing else tr("np.stage_paused")
+        self._stage_hint_label.setText(text)
+        self.video_stage.set_status_text(text)
 
     @property
     def sleep_remaining_sec(self) -> int:
@@ -741,12 +771,11 @@ class NowPlayingPanel(QWidget):
             self.source_badge.setText(tr("np.source_idle"))
             self.title_label.setText(tr("np.no_track_title"))
             self.artist_label.setText(tr("np.no_track_artist"))
-            self._stage_hint_label.setText(tr("np.stage_idle"))
         else:
             src_key = _SOURCE_LABEL_KEYS.get(self._current_source_context, "np.source_queue")
             self.source_badge.setText(tr(src_key).upper())
             self.artist_label.setText(self._current_track.artist or tr("common.youtube"))
-            self._stage_hint_label.setText(tr("np.stage_playing") if self._is_playing else tr("np.stage_paused"))
+        self._sync_stage_status_text()
 
         self._refresh_play_icon()
         self._refresh_volume_icon()
@@ -790,9 +819,11 @@ class NowPlayingPanel(QWidget):
             self.open_folder_button.setEnabled(False)
             self.edit_meta_button.setEnabled(False)
             self.stage_stack.setCurrentIndex(0)
+            self._apply_stage_balance(is_video=False)
             self.video_stage.set_current_file(None)
             self.vinyl_disc.set_cover(_extract_cover_pixmap(None, size=_DISC_COVER_SIZE), has_track=False)
             self.vinyl_disc.set_playing(False)
+            self._sync_stage_status_text()
             self.lyrics_panel.set_empty(not_found=False)
             self.update_duration(0)
             self.update_position(0)
@@ -813,27 +844,28 @@ class NowPlayingPanel(QWidget):
         has_file = file_path is not None and file_path.exists()
         self.open_folder_button.setEnabled(has_file)
         self.edit_meta_button.setEnabled(has_file)
-        self._stage_hint_label.setText(tr("np.stage_playing") if self._is_playing else tr("np.stage_paused"))
 
         if is_video:
             self.stage_stack.setCurrentIndex(1)
+            self._apply_stage_balance(is_video=True)
             self.video_stage.set_current_file(file_path)
             self.vinyl_disc.set_playing(False)
         else:
             self.stage_stack.setCurrentIndex(0)
+            self._apply_stage_balance(is_video=False)
             self.video_stage.exit_fullscreen()
             self.video_stage.set_current_file(None)
             cover = _extract_cover_pixmap(file_path, size=_DISC_COVER_SIZE)
             self.vinyl_disc.set_cover(cover, has_track=True)
             self.vinyl_disc.set_playing(self._is_playing)
+        self._sync_stage_status_text()
         self._refresh_up_next_highlight()
 
     def update_playback_state(self, state: QMediaPlayer.PlaybackState) -> None:
         self._is_playing = state == QMediaPlayer.PlaybackState.PlayingState
         self._refresh_play_icon()
         self.vinyl_disc.set_playing(self._is_playing)
-        if self._current_track is not None:
-            self._stage_hint_label.setText(tr("np.stage_playing") if self._is_playing else tr("np.stage_paused"))
+        self._sync_stage_status_text()
 
     def update_duration(self, duration_ms: int) -> None:
         self._duration_ms = max(0, int(duration_ms))

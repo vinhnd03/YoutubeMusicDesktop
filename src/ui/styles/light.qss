@@ -83,6 +83,12 @@ QFrame#previewThumbFrame {
     border-radius: 10px;
 }
 
+QFrame#videoStageFrame {
+    background-color: #0b0f17;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+}
+
 QLabel#previewDurationBadge {
     background-color: rgba(17, 24, 39, 215);
     color: #f9fafb;

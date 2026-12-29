@@ -36,14 +36,14 @@ def test_cookie_guide_dialog_and_preview_error_buttons(qtbot) -> None:
     from PyQt6.QtWidgets import QPushButton
 
     texts = [b.text() for b in panel.findChildren(QPushButton)]
-    assert "How to fix cookies" in texts
+    assert "Cookie setup guide" in texts
     assert "Open Cookie Settings" in texts
 
     settings = SettingsDialog(AppConfig())
     qtbot.addWidget(settings)
-    settings.tabs.setCurrentIndex(2)
+    settings.tabs.setCurrentIndex(0)
     settings.focus_cookies_section()
-    assert settings.tabs.currentIndex() == 0
+    assert settings.tabs.currentIndex() == 2
     panel.cleanup()
 
 
@@ -154,6 +154,6 @@ def test_elided_label_and_spontaneous_tray_guard(qtbot, tmp_path: Path) -> None:
             set_language(lang)
             sd = SettingsDialog(AppConfig(language=lang))
             qtbot.addWidget(sd)
-            assert sd.tabs.count() == 3
+            assert sd.tabs.count() == 4
     finally:
         set_language("en")

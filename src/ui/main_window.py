@@ -29,12 +29,20 @@ from src import APP_VERSION
 from src.core.cache_service import CacheService
 from src.core.clipboard_watcher import ClipboardWatcher
 from src.core.config_manager import ConfigManager
-from src.core.downloader import ClassifiedError, MetadataWorker, detect_js_runtimes
+from src.core.downloader import (
+    ClassifiedError,
+    MetadataWorker,
+    SearchWorker,
+    StreamUrlWorker,
+    detect_js_runtimes,
+)
 from src.core.global_hotkeys import GlobalHotkeyManager
 from src.core.local_library import LocalMediaItem, LocalScanWorker, build_local_media_item, normalize_local_path
 from src.core.loudness_service import LoudnessScanWorker, compute_gain_factor
 from src.core.lyrics_service import LyricsDocument, LyricsWorker
+from src.core.maintenance import set_windows_startup
 from src.core.metadata_editor import read_editable_metadata, write_editable_metadata
+from src.core.playlist_io import export_m3u8, parse_m3u8
 from src.core.models import (
     LOCAL_AUDIO_EXTENSIONS,
     VALID_REPEAT_MODES,
@@ -203,6 +211,8 @@ class MainWindow(QMainWindow):
         self._state_repo = StateRepository(repo.db_path)
         self._cache = CacheService(repo)
         self._metadata_worker: Optional[MetadataWorker] = None
+        self._search_worker: Optional[SearchWorker] = None
+        self._stream_worker: Optional[StreamUrlWorker] = None
         self._local_scan_worker: Optional[LocalScanWorker] = None
         self._playlist_scan_worker: Optional[LocalScanWorker] = None
         self._loudness_worker: Optional[LoudnessScanWorker] = None
@@ -374,6 +384,7 @@ class MainWindow(QMainWindow):
             parent=self._tabs,
         )
         self._preview_panel.set_config(self._config)
+        self._preview_panel.set_app_data_dir(self._app_data_dir)
         self._now_playing_panel = NowPlayingPanel(
             theme=self._config.theme,
             initial_volume=self._config.volume,
@@ -732,6 +743,7 @@ class MainWindow(QMainWindow):
         self._preview_panel.cookie_guide_requested.connect(self._open_cookie_guide)
         self._preview_panel.open_cookie_settings_requested.connect(lambda: self._open_settings(focus_cookies=True))
         self._preview_panel.url_copied.connect(self._clipboard_watcher.suppress_url)
+        self._preview_panel.stream_requested.connect(self._on_stream_preview_requested)
 
         # Clipboard watcher & banner
         self._clipboard_watcher.youtube_url_detected.connect(self._on_clipboard_youtube_url)
@@ -746,6 +758,8 @@ class MainWindow(QMainWindow):
         self._queue.track_ready_to_play.connect(self._on_track_ready_to_play)
         self._queue.history_updated.connect(self._refresh_history)
         self._queue.error_occurred.connect(self._show_error_toast)
+        self._queue.batch_completed.connect(self._on_queue_batch_completed)
+        self._queue.playlist_download_completed.connect(self._on_playlist_download_completed)
 
         # Queue Panel -> QueueManager / Player
         self._queue_panel.play_requested.connect(lambda vid: self._play_by_video_id(vid, source="queue"))
@@ -786,6 +800,8 @@ class MainWindow(QMainWindow):
         self._local_panel.bulk_delete_requested.connect(self._delete_many_local_files)
         self._local_panel.add_to_playlist_requested.connect(self._on_add_local_paths_to_playlist)
         self._local_panel.edit_metadata_requested.connect(self._edit_local_metadata)
+        self._local_panel.recursive_changed.connect(self._on_local_recursive_changed)
+        self._local_panel.set_recursive(self._config.local_scan_recursive)
 
         # Playlist Panel -> Actions
         self._playlist_panel.create_playlist_requested.connect(self._create_playlist_dialog)
@@ -801,6 +817,8 @@ class MainWindow(QMainWindow):
         self._playlist_panel.remove_items_requested.connect(self._remove_playlist_items)
         self._playlist_panel.reorder_items_requested.connect(self._reorder_playlist_items)
         self._playlist_panel.edit_metadata_requested.connect(self._edit_playlist_metadata)
+        self._playlist_panel.import_m3u_requested.connect(self._import_m3u_dialog)
+        self._playlist_panel.export_m3u_requested.connect(self._export_m3u_dialog)
 
         # Player <-> PlayerBar
         self._player_bar.play_pause_clicked.connect(self._player.toggle_play_pause)
@@ -983,20 +1001,87 @@ class MainWindow(QMainWindow):
         cleaned = url.strip()
         if not cleaned:
             return
-        if self._metadata_worker is not None and self._metadata_worker.isRunning():
+        if (self._metadata_worker is not None and self._metadata_worker.isRunning()) or (
+            self._search_worker is not None and self._search_worker.isRunning()
+        ):
             return
         self._last_submitted_url = cleaned
         self._url_bar.set_busy(True)
         self._preview_panel.set_loading(cleaned)
         self._transition_to_results(self._preview_panel, animate=True)
-        self._status_bar.showMessage(tr("status.fetching_metadata"))
 
+        # Plain text queries without a URL scheme trigger direct YouTube search (ytsearch10:).
+        if not cleaned.startswith(("http://", "https://")) and "://" not in cleaned:
+            self._status_bar.showMessage(tr("status.searching_youtube", query=cleaned))
+            self._search_worker = SearchWorker(cleaned, self._config, limit=10, parent=self)
+            self._search_worker.results_ready.connect(self._on_search_results_ready)
+            self._search_worker.error_occurred.connect(self._on_metadata_error)
+            self._search_worker.finished.connect(self._on_search_worker_done)
+            self._search_worker.start()
+            return
+
+        self._status_bar.showMessage(tr("status.fetching_metadata"))
         self._metadata_worker = MetadataWorker(cleaned, self._config, app_data_dir=self._app_data_dir, parent=self)
         self._metadata_worker.metadata_ready.connect(self._on_metadata_ready)
         self._metadata_worker.error_classified.connect(self._on_metadata_error_classified)
         self._metadata_worker.error_occurred.connect(self._on_metadata_error)
         self._metadata_worker.finished.connect(self._on_metadata_worker_done)
         self._metadata_worker.start()
+
+    def _on_search_results_ready(self, _query: str, tracks: list[TrackInfo]) -> None:
+        self._on_metadata_ready(tracks)
+
+    def _on_search_worker_done(self) -> None:
+        self._url_bar.set_busy(False)
+        if self._search_worker is not None:
+            self._search_worker.deleteLater()
+            self._search_worker = None
+
+    def _on_stream_preview_requested(self, track: TrackInfo) -> None:
+        if self._stream_worker is not None and self._stream_worker.isRunning():
+            return
+        self._status_bar.showMessage(tr("status.stream_loading", title=track.title))
+        self._stream_worker = StreamUrlWorker(track, self._config, parent=self)
+        self._stream_worker.stream_ready.connect(self._on_stream_ready)
+        self._stream_worker.error_occurred.connect(self._show_error_toast)
+        self._stream_worker.finished.connect(self._on_stream_worker_done)
+        self._stream_worker.start()
+
+    def _on_stream_ready(self, track: TrackInfo, stream_url: str) -> None:
+        self._player.load_stream_url(stream_url, track)
+        self._status_bar.showMessage(tr("status.stream_playing", title=track.title))
+
+    def _on_stream_worker_done(self) -> None:
+        if self._stream_worker is not None:
+            self._stream_worker.deleteLater()
+            self._stream_worker = None
+
+    def _on_queue_batch_completed(self, ok_count: int, fail_count: int) -> None:
+        if self._config.tray_notifications_enabled and self._tray.is_available:
+            self._tray.show_message(
+                tr("tray.batch_done_title"),
+                tr("tray.batch_done_msg", ok=ok_count, fail=fail_count),
+                4500,
+            )
+
+    def _on_playlist_download_completed(self, _playlist_id: str, playlist_title: str, file_paths: list[str]) -> None:
+        if not self._config.auto_create_local_playlist or not file_paths:
+            return
+        name = (playlist_title or "YouTube Playlist").strip()[:80]
+        existing = next((p for p in self._playlist_repo.list_playlists() if p.name.casefold() == name.casefold()), None)
+        if existing is None:
+            try:
+                existing = self._playlist_repo.create_playlist(name)
+            except ValueError:
+                return
+        items: list[LocalMediaItem] = []
+        for fp in file_paths:
+            built = build_local_media_item(fp)
+            if built is not None:
+                items.append(built)
+        if items:
+            self._playlist_repo.add_items(existing.id, items)
+            self._refresh_playlists(select_id=existing.id)
 
     def _on_download_mode_changed(self, mode: str) -> None:
         self._config.download_mode = mode if mode in ("audio", "video") else "audio"
@@ -1547,7 +1632,11 @@ class MainWindow(QMainWindow):
         self._local_panel.set_scanning(True)
         self._status_bar.showMessage(tr("status.local_scanning", folder=folder_path))
 
-        self._local_scan_worker = LocalScanWorker(folder_path, parent=self)
+        self._local_scan_worker = LocalScanWorker(
+            folder_path,
+            recursive=self._config.local_scan_recursive,
+            parent=self,
+        )
         self._local_scan_worker.scan_completed.connect(self._on_local_scan_completed)
         self._local_scan_worker.scan_failed.connect(self._on_local_scan_failed)
         self._local_scan_worker.finished.connect(self._on_local_scan_done)
@@ -1568,6 +1657,13 @@ class MainWindow(QMainWindow):
         if self._local_scan_worker is not None:
             self._local_scan_worker.deleteLater()
             self._local_scan_worker = None
+
+    def _on_local_recursive_changed(self, enabled: bool) -> None:
+        self._config.local_scan_recursive = bool(enabled)
+        self._config_manager.save(self._config)
+        folder = self._local_panel.current_folder or self._config.local_music_dir
+        if folder and Path(folder).is_dir():
+            self._scan_local_folder(folder, persist=False)
 
     def _open_local_current_folder(self) -> None:
         folder = self._local_panel.current_folder
@@ -2152,6 +2248,58 @@ class MainWindow(QMainWindow):
     def _edit_local_metadata(self, file_path: str) -> None:
         self._edit_file_metadata(file_path)
 
+    def _import_m3u_dialog(self) -> None:
+        src, _ = QFileDialog.getOpenFileName(
+            self,
+            tr("playlist.import_m3u"),
+            "",
+            "M3U Playlists (*.m3u8 *.m3u);;All files (*.*)",
+        )
+        if not src:
+            return
+        src_path = Path(src)
+        entries = parse_m3u8(src_path)
+        if not entries:
+            QMessageBox.information(self, tr("playlist.import_m3u"), tr("playlist.m3u_empty"))
+            return
+        name = src_path.stem.strip() or "Imported Playlist"
+        existing = next((p for p in self._playlist_repo.list_playlists() if p.name.casefold() == name.casefold()), None)
+        if existing is None:
+            existing = self._playlist_repo.create_playlist(name)
+        media_items = [
+            LocalMediaItem(
+                path=str(fp),
+                file_name=fp.name,
+                title=title,
+                artist=artist,
+                duration_sec=dur,
+                file_size_bytes=0,
+                extension=fp.suffix.lower(),
+                media_type="audio",
+                modified_at=0.0,
+            )
+            for fp, title, artist, dur in entries
+        ]
+        added, _skipped = self._playlist_repo.add_items(existing.id, media_items)
+        self._refresh_playlists(select_id=existing.id)
+        self._status_bar.showMessage(tr("playlist.m3u_imported", count=added, name=existing.name))
+
+    def _export_m3u_dialog(self, playlist_id: int) -> None:
+        pl = self._playlist_repo.get_playlist(playlist_id)
+        if pl is None:
+            return
+        dest, _ = QFileDialog.getSaveFileName(
+            self,
+            tr("playlist.export_m3u"),
+            f"{pl.name}.m3u8",
+            "M3U8 Playlist (*.m3u8)",
+        )
+        if not dest:
+            return
+        items = self._playlist_repo.list_items(playlist_id)
+        count = export_m3u8(Path(dest), items)
+        self._status_bar.showMessage(tr("playlist.m3u_exported", count=count, path=dest))
+
     def _edit_playlist_metadata(self, file_path: str) -> None:
         self._edit_file_metadata(file_path)
 
@@ -2412,12 +2560,20 @@ class MainWindow(QMainWindow):
             app_data_dir=self._app_data_dir,
             hotkey_statuses=self._hotkeys.statuses,
             downloads_active=bool(self._queue._active_workers),
+            download_repo=self._repo,
+            playlist_repo=self._playlist_repo,
         )
         dialog.open_eq_requested.connect(self._open_eq_dialog)
+        dialog.history_cleaned.connect(lambda _c: self._refresh_history())
+        dialog.backup_restored.connect(lambda _cfg: self._refresh_playlists())
+        reset_flag = {"requested": False}
+        dialog.reset_requested.connect(lambda: reset_flag.__setitem__("requested", True))
         if focus_cookies:
             dialog.focus_cookies_section()
         if dialog.exec():
             new_config = dialog.to_config()
+            if new_config.start_with_windows != self._config.start_with_windows:
+                set_windows_startup(new_config.start_with_windows)
             theme_changed = new_config.theme != self._config.theme
             language_changed = new_config.language != self._config.language
             output_changed = new_config.audio_output_device_id != self._config.audio_output_device_id
@@ -2470,6 +2626,12 @@ class MainWindow(QMainWindow):
             else:
                 self._status_bar.showMessage(tr("status.settings_saved"))
 
+        elif reset_flag["requested"]:
+            self._config = AppConfig()
+            self._config_manager.save(self._config)
+            set_windows_startup(False)
+            self._status_bar.showMessage(tr("settings.reset_done"))
+
     def _show_error_toast(self, message: str) -> None:
         logger.error("UI error: %s", message)
         self._status_bar.showMessage(tr("status.error_prefix", message=message), 10000)
@@ -2480,11 +2642,20 @@ class MainWindow(QMainWindow):
 
     def quit_app(self) -> None:
         self._force_quit = True
-        self._perform_final_shutdown()
-        self.close()
         app = QApplication.instance()
         if app is not None:
+            for widget in list(app.topLevelWidgets()):
+                if widget is not self and widget.isVisible():
+                    try:
+                        widget.close()
+                    except Exception:
+                        pass
+        self._perform_final_shutdown()
+        self.close()
+        if app is not None:
             app.quit()
+            # Defer an extra quit on the main event loop in case Quit fired inside a modal dialog/menu loop.
+            QTimer.singleShot(0, app.quit)
 
     def _perform_final_shutdown(self) -> None:
         if self._shutdown_done:
@@ -2513,6 +2684,8 @@ class MainWindow(QMainWindow):
             self._lyrics_worker.request_cancel()
         for worker in (
             self._metadata_worker,
+            self._search_worker,
+            self._stream_worker,
             self._local_scan_worker,
             self._playlist_scan_worker,
             self._loudness_worker,

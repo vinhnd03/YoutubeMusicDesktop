@@ -25,6 +25,7 @@ config.json
 config.json.bak
 cookies.txt
 *cookies*.txt
+yt_auth_profile/
 .write_test
 
 # Environment & secrets

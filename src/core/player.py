@@ -65,6 +65,7 @@ class AudioPlayer(QObject):
         self._loudness_gain_factor = 1.0
         self._user_volume_percent = max(0, min(100, int(initial_volume)))
         self._using_eq = False
+        self._is_streaming = False
         self._playback_rate = 1.0
         self._pending_resume_seek_ms: Optional[int] = None
         self._video_widget: Optional[object] = None
@@ -308,8 +309,28 @@ class AudioPlayer(QObject):
         logger.info("Playing: %s @ %dms (autoplay=%s)", target.name, safe_pos, autoplay)
         return True
 
+    def load_stream_url(self, stream_url: str, track: TrackInfo) -> bool:
+        """Stream a remote HTTP/HTTPS audio URL directly without downloading."""
+        cleaned = (stream_url or "").strip()
+        if not cleaned.startswith(("http://", "https://")):
+            self.error_occurred.emit("Invalid stream URL")
+            return False
+        self.stop_and_unload(emit_clear=False)
+        self._apply_output_device()
+        self._using_eq = False
+        self._is_streaming = True
+        self._current_path = None
+        self._current_track = track
+        self._apply_effective_volume()
+        self._player.setPlaybackRate(self._playback_rate)
+        self._player.setSource(QUrl(cleaned))
+        self._player.play()
+        self.track_changed.emit(track)
+        logger.info("Streaming preview: %s", track.title)
+        return True
+
     def toggle_play_pause(self) -> None:
-        if self._current_path is None:
+        if self._current_path is None and not self._is_streaming:
             return
         if self._using_eq:
             if self._eq_engine.is_playing:
@@ -323,7 +344,7 @@ class AudioPlayer(QObject):
             self._player.play()
 
     def pause(self) -> None:
-        if self._current_path is None:
+        if self._current_path is None and not self._is_streaming:
             return
         if self._using_eq:
             self._eq_engine.pause()
@@ -345,6 +366,7 @@ class AudioPlayer(QObject):
         self._player.setSource(QUrl())
         self._current_path = None
         self._current_track = None
+        self._is_streaming = False
         QCoreApplication.processEvents()
         if emit_clear:
             self.position_changed.emit(0)

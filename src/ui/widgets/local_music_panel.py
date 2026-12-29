@@ -86,6 +86,7 @@ class LocalMusicPanel(QWidget):
     bulk_delete_requested = pyqtSignal(list)  # list[str] file paths
     add_to_playlist_requested = pyqtSignal(list)  # list[str] audio file paths
     edit_metadata_requested = pyqtSignal(str)  # file_path
+    recursive_changed = pyqtSignal(bool)
 
     def __init__(self, theme: str = "dark", parent=None) -> None:
         super().__init__(parent)
@@ -142,10 +143,16 @@ class LocalMusicPanel(QWidget):
         self.folder_path_label.setObjectName("mutedLabel")
         self.folder_path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
+        self.recursive_cb = QCheckBox(tr("local.scan_recursive"), self)
+        self.recursive_cb.setToolTip(tr("local.scan_recursive_tip"))
+        self.recursive_cb.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.recursive_cb.toggled.connect(self.recursive_changed.emit)
+
         folder_bar.addWidget(self.choose_folder_button)
         folder_bar.addWidget(self.refresh_button)
         folder_bar.addWidget(self.open_folder_button)
         folder_bar.addWidget(self.folder_path_label, stretch=1)
+        folder_bar.addWidget(self.recursive_cb)
 
         # Row 2: Selection, media type filters, search, count, actions
         toolbar = QHBoxLayout()
@@ -276,6 +283,8 @@ class LocalMusicPanel(QWidget):
     def retranslate_ui(self) -> None:
         self.choose_folder_button.setText(tr("local.choose_folder"))
         self.choose_folder_button.setToolTip(tr("local.choose_folder_tip"))
+        self.recursive_cb.setText(tr("local.scan_recursive"))
+        self.recursive_cb.setToolTip(tr("local.scan_recursive_tip"))
         self.refresh_button.setToolTip(tr("local.refresh_tip"))
         self.refresh_button.setAccessibleName(tr("local.refresh_acc"))
         self.open_folder_button.setToolTip(tr("local.open_folder_tip"))
@@ -329,8 +338,14 @@ class LocalMusicPanel(QWidget):
         if self._visible_items:
             self._render_table()
 
+    def set_recursive(self, enabled: bool) -> None:
+        self.recursive_cb.blockSignals(True)
+        self.recursive_cb.setChecked(bool(enabled))
+        self.recursive_cb.blockSignals(False)
+
     def set_scanning(self, scanning: bool) -> None:
         self.choose_folder_button.setEnabled(not scanning)
+        self.recursive_cb.setEnabled(not scanning)
         self.refresh_button.setEnabled((not scanning) and bool(self._current_folder))
         if scanning:
             self.loading_bar.start()

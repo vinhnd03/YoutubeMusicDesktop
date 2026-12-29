@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -33,12 +34,14 @@ class VideoStage(QWidget):
         root.setSpacing(8)
 
         self._frame = QFrame(self)
-        self._frame.setObjectName("previewThumbFrame")
+        self._frame.setObjectName("videoStageFrame")
+        self._frame.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         frame_layout = QVBoxLayout(self._frame)
         frame_layout.setContentsMargins(0, 0, 0, 0)
 
         self.video_widget = QVideoWidget(self._frame)
         self.video_widget.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
+        self.video_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.video_widget.installEventFilter(self)
         frame_layout.addWidget(self.video_widget)
 
@@ -49,10 +52,15 @@ class VideoStage(QWidget):
         self.error_banner.hide()
 
         controls = QHBoxLayout()
+        controls.setContentsMargins(2, 0, 2, 0)
         controls.setSpacing(8)
+
+        self.status_label = QLabel(tr("np.stage_idle"), self)
+        self.status_label.setObjectName("mutedLabel")
+        controls.addWidget(self.status_label)
         controls.addStretch()
 
-        self.fullscreen_button = QPushButton(self)
+        self.fullscreen_button = QPushButton(tr("video.fullscreen_btn"), self)
         self.fullscreen_button.setObjectName("queueToolbarBtn")
         self.fullscreen_button.setIconSize(QSize(15, 15))
         self.fullscreen_button.setToolTip(tr("video.fullscreen_tip"))
@@ -74,6 +82,9 @@ class VideoStage(QWidget):
         root.addLayout(controls)
         self.apply_icon_theme(theme)
 
+    def set_status_text(self, text: str) -> None:
+        self.status_label.setText(text)
+
     def set_current_file(self, file_path: Optional[Path]) -> None:
         self._current_path = file_path
         self.external_button.setEnabled(file_path is not None and file_path.is_file())
@@ -91,6 +102,7 @@ class VideoStage(QWidget):
             self.video_widget.setFullScreen(False)
 
     def retranslate_ui(self) -> None:
+        self.fullscreen_button.setText(tr("video.fullscreen_btn"))
         self.fullscreen_button.setToolTip(tr("video.fullscreen_tip"))
         self.external_button.setText(tr("video.open_external"))
         self.external_button.setToolTip(tr("video.open_external_tip"))

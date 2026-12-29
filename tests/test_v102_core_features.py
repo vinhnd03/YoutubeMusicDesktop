@@ -58,7 +58,7 @@ def test_migration_v3_to_v4_and_state_repo_persistence(tmp_path: Path) -> None:
         conn.execute("PRAGMA user_version = 3;")
 
     assert run_migrations(db_path) == SCHEMA_VERSION
-    assert SCHEMA_VERSION == 4
+    assert SCHEMA_VERSION >= 4
 
     state = StateRepository(db_path)
     state.save_position("vid1", "C:/a.mp3", 45123, 180000)

@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (
 from src.core.models import DownloadRecord
 from src.i18n import tr
 from src.ui.icons import get_icon, theme_icon_color
+from src.ui.widgets.controls import NoWheelComboBox
 from src.ui.widgets.player_bar import format_duration_ms
 
 _COL_CHECK = 0
@@ -33,6 +34,13 @@ _MEDIA_FILTERS = (
     ("all", "common.all"),
     ("audio", "common.music"),
     ("video", "common.video"),
+)
+
+_SORT_MODES = (
+    ("newest", "history.sort_newest"),
+    ("most_played", "history.sort_most_played"),
+    ("recently_played", "history.sort_recently_played"),
+    ("largest", "history.sort_largest"),
 )
 
 
@@ -81,6 +89,7 @@ class HistoryTable(QWidget):
         self._playing_video_id: str | None = None
         self._syncing_checks = False
         self._media_filter = "all"
+        self._sort_mode = "newest"
 
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
@@ -144,9 +153,20 @@ class HistoryTable(QWidget):
         self.bulk_delete_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.bulk_delete_button.clicked.connect(lambda: self._emit_bulk(self.bulk_delete_requested))
 
-        toolbar.addWidget(self.select_all_cb)
+        self.sort_combo = NoWheelComboBox(self)
+        self.sort_combo.setMinimumWidth(148)
+        for skey, slabel in _SORT_MODES:
+            self.sort_combo.addItem(tr(slabel), skey)
+        self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
+
+        toolbar_chips = QHBoxLayout()
+        toolbar_chips.setSpacing(6)
+        toolbar_chips.addWidget(self.select_all_cb)
         for key, _lk in _MEDIA_FILTERS:
-            toolbar.addWidget(self._filter_buttons[key])
+            toolbar_chips.addWidget(self._filter_buttons[key])
+        toolbar_chips.addStretch()
+        toolbar_chips.addWidget(self.sort_combo)
+
         toolbar.addWidget(self.search_icon_label)
         toolbar.addWidget(self.search_input, stretch=1)
         toolbar.addWidget(self.count_label)
@@ -182,6 +202,7 @@ class HistoryTable(QWidget):
         self.table.itemChanged.connect(self._on_item_changed)
         self.table.itemSelectionChanged.connect(self._refresh_selection_ui)
 
+        layout.addLayout(toolbar_chips)
         layout.addLayout(toolbar)
         layout.addWidget(self.table, stretch=1)
         self.apply_icon_theme(theme)
@@ -214,8 +235,31 @@ class HistoryTable(QWidget):
         self.bulk_delete_button.setToolTip(tr("history.bulk_delete_tip"))
         self.bulk_delete_button.setAccessibleName(tr("history.bulk_delete_acc"))
         self._update_headers()
+        self.sort_combo.blockSignals(True)
+        for i, (_skey, slabel) in enumerate(_SORT_MODES):
+            self.sort_combo.setItemText(i, tr(slabel))
+        self.sort_combo.blockSignals(False)
         self._update_filter_counts()
         self._render_records()
+
+    def _on_sort_changed(self) -> None:
+        self._sort_mode = str(self.sort_combo.currentData() or "newest")
+        self._apply_filter_and_render()
+
+    @property
+    def sort_mode(self) -> str:
+        return self._sort_mode
+
+    def set_sort_mode(self, mode: str) -> None:
+        valid = {k for k, _ in _SORT_MODES}
+        target = mode if mode in valid else "newest"
+        self._sort_mode = target
+        idx = self.sort_combo.findData(target)
+        if idx >= 0:
+            self.sort_combo.blockSignals(True)
+            self.sort_combo.setCurrentIndex(idx)
+            self.sort_combo.blockSignals(False)
+        self._apply_filter_and_render()
 
     def set_media_filter(self, filter_key: str) -> None:
         if filter_key not in self._filter_buttons:
@@ -273,9 +317,18 @@ class HistoryTable(QWidget):
 
     def _apply_filter_and_render(self) -> None:
         if self._media_filter == "all":
-            self._last_records = list(self._all_records)
+            filtered = list(self._all_records)
         else:
-            self._last_records = [r for r in self._all_records if r.media_type == self._media_filter]
+            filtered = [r for r in self._all_records if r.media_type == self._media_filter]
+        if self._sort_mode == "most_played":
+            filtered.sort(key=lambda r: (r.play_count, r.last_played_at or "", r.created_at), reverse=True)
+        elif self._sort_mode == "recently_played":
+            filtered.sort(key=lambda r: (r.last_played_at or "", r.play_count, r.created_at), reverse=True)
+        elif self._sort_mode == "largest":
+            filtered.sort(key=lambda r: (r.file_size_bytes, r.created_at), reverse=True)
+        else:
+            filtered.sort(key=lambda r: (r.created_at, r.id or 0), reverse=True)
+        self._last_records = filtered
         self._render_records()
 
     def _render_records(self) -> None:
@@ -295,7 +348,12 @@ class HistoryTable(QWidget):
                 self.table.setItem(row, _COL_CHECK, chk_item)
 
                 title_item = QTableWidgetItem(rec.title)
-                title_item.setToolTip(rec.file_path)
+                tooltip_lines = [rec.file_path]
+                if rec.play_count > 0:
+                    tooltip_lines.append(tr("history.plays_tooltip", count=rec.play_count))
+                if rec.last_played_at:
+                    tooltip_lines.append(tr("history.last_played_tooltip", ts=rec.last_played_at))
+                title_item.setToolTip("\n".join(tooltip_lines))
                 self.table.setItem(row, _COL_TITLE, title_item)
 
                 self.table.setItem(row, _COL_ARTIST, QTableWidgetItem(rec.artist or "—"))
@@ -314,7 +372,10 @@ class HistoryTable(QWidget):
                 br_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.table.setItem(row, _COL_BITRATE, br_item)
 
-                size_item = QTableWidgetItem(_format_size(rec.file_size_bytes))
+                size_text = _format_size(rec.file_size_bytes)
+                if self._sort_mode in ("most_played", "recently_played") and rec.play_count > 0:
+                    size_text = f"{rec.play_count}× · {size_text}"
+                size_item = QTableWidgetItem(size_text)
                 size_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.table.setItem(row, _COL_SIZE, size_item)
 

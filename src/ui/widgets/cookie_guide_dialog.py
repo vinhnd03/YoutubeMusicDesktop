@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -16,12 +17,13 @@ from src.ui.icons import get_icon
 
 
 class CookieGuideDialog(QDialog):
-    """Actionable step-by-step dialog teaching users how to export Netscape cookies.txt."""
+    """Beginner-friendly step-by-step dialog explaining minimal YouTube cookie setup."""
 
     def __init__(self, theme: str = "dark", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("cookie_guide.title"))
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(580)
+        self.setMinimumHeight(520)
         self.open_settings_requested = False
 
         root = QVBoxLayout(self)
@@ -40,22 +42,82 @@ class CookieGuideDialog(QDialog):
         header.addWidget(heading, stretch=1)
         root.addLayout(header)
 
-        intro = QLabel(tr("cookie_guide.intro"), self)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setObjectName("previewScroll")
+
+        body_host = QWidget(scroll)
+        body_host.setObjectName("previewContentHost")
+        body = QVBoxLayout(body_host)
+        body.setContentsMargins(2, 2, 6, 2)
+        body.setSpacing(12)
+
+        intro = QLabel(tr("cookie_guide.intro"), body_host)
         intro.setWordWrap(True)
-        root.addWidget(intro)
+        body.addWidget(intro)
 
-        steps_card = QFrame(self)
-        steps_card.setObjectName("previewInfoCard")
-        steps_layout = QVBoxLayout(steps_card)
-        steps_layout.setContentsMargins(14, 12, 14, 12)
-        steps_layout.setSpacing(8)
-        for key in ("cookie_guide.step1", "cookie_guide.step2", "cookie_guide.step3", "cookie_guide.step4"):
-            lbl = QLabel(tr(key), steps_card)
+        # Method 1: Recommended 1-Click Built-in Flow
+        auto_card = QFrame(body_host)
+        auto_card.setObjectName("previewInfoCard")
+        auto_layout = QVBoxLayout(auto_card)
+        auto_layout.setContentsMargins(14, 12, 14, 12)
+        auto_layout.setSpacing(7)
+
+        auto_title = QLabel(tr("cookie_guide.method1_title"), auto_card)
+        auto_title.setObjectName("previewSectionTitle")
+        auto_title.setWordWrap(True)
+        auto_layout.addWidget(auto_title)
+        for key in (
+            "cookie_guide.method1_step1",
+            "cookie_guide.method1_step2",
+            "cookie_guide.method1_step3",
+            "cookie_guide.method1_step4",
+        ):
+            lbl = QLabel(tr(key), auto_card)
             lbl.setWordWrap(True)
-            steps_layout.addWidget(lbl)
-        root.addWidget(steps_card)
+            auto_layout.addWidget(lbl)
+        body.addWidget(auto_card)
 
-        warn_card = QFrame(self)
+        # Method 2: Manual Netscape cookies.txt (minimal YouTube-only)
+        manual_card = QFrame(body_host)
+        manual_card.setObjectName("previewInfoCard")
+        manual_layout = QVBoxLayout(manual_card)
+        manual_layout.setContentsMargins(14, 12, 14, 12)
+        manual_layout.setSpacing(7)
+
+        manual_title = QLabel(tr("cookie_guide.method2_title"), manual_card)
+        manual_title.setObjectName("previewSectionTitle")
+        manual_title.setWordWrap(True)
+        manual_layout.addWidget(manual_title)
+        for key in (
+            "cookie_guide.step1",
+            "cookie_guide.step2",
+            "cookie_guide.step3",
+            "cookie_guide.step4",
+        ):
+            lbl = QLabel(tr(key), manual_card)
+            lbl.setWordWrap(True)
+            manual_layout.addWidget(lbl)
+        body.addWidget(manual_card)
+
+        # Minimal cookie & maintenance tips
+        tips_card = QFrame(body_host)
+        tips_card.setObjectName("previewInfoCard")
+        tips_layout = QVBoxLayout(tips_card)
+        tips_layout.setContentsMargins(14, 12, 14, 12)
+        tips_layout.setSpacing(6)
+        tips_title = QLabel(tr("cookie_guide.tips_title"), tips_card)
+        tips_title.setObjectName("previewSectionTitle")
+        tips_layout.addWidget(tips_title)
+        for key in ("cookie_guide.tip_minimal", "cookie_guide.tip_refresh", "cookie_guide.tip_save"):
+            lbl = QLabel(tr(key), tips_card)
+            lbl.setWordWrap(True)
+            tips_layout.addWidget(lbl)
+        body.addWidget(tips_card)
+
+        warn_card = QFrame(body_host)
         warn_card.setObjectName("previewErrorCard")
         warn_layout = QHBoxLayout(warn_card)
         warn_layout.setContentsMargins(12, 10, 12, 10)
@@ -67,7 +129,11 @@ class CookieGuideDialog(QDialog):
         warn_lbl.setWordWrap(True)
         warn_layout.addWidget(warn_icon, 0, Qt.AlignmentFlag.AlignTop)
         warn_layout.addWidget(warn_lbl, stretch=1)
-        root.addWidget(warn_card)
+        body.addWidget(warn_card)
+        body.addStretch()
+
+        scroll.setWidget(body_host)
+        root.addWidget(scroll, stretch=1)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)

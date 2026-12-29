@@ -87,12 +87,22 @@ class DownloadRepository:
             except sqlite3.Error:
                 pass
 
-    def get_by_video_id(self, video_id: str) -> Optional[DownloadRecord]:
+    def get_by_video_id(
+        self,
+        video_id: str,
+        media_type: Optional[str] = None,
+    ) -> Optional[DownloadRecord]:
         with self._session() as conn:
-            row = conn.execute(
-                "SELECT * FROM downloads WHERE video_id = ? LIMIT 1;",
-                (video_id,),
-            ).fetchone()
+            if media_type is not None:
+                row = conn.execute(
+                    "SELECT * FROM downloads WHERE video_id = ? AND media_type = ? LIMIT 1;",
+                    (video_id, media_type),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT * FROM downloads WHERE video_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1;",
+                    (video_id,),
+                ).fetchone()
         return _row_to_record(row) if row else None
 
     def upsert_completed(
@@ -118,7 +128,7 @@ class DownloadRepository:
                     status, error_message, download_count, play_count,
                     created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', NULL, 1, 0, ?, ?)
-                ON CONFLICT(video_id) DO UPDATE SET
+                ON CONFLICT(video_id, media_type) DO UPDATE SET
                     source_url = excluded.source_url,
                     title = excluded.title,
                     artist = excluded.artist,
@@ -157,8 +167,8 @@ class DownloadRepository:
                 ),
             )
             row = conn.execute(
-                "SELECT * FROM downloads WHERE video_id = ? LIMIT 1;",
-                (track.video_id,),
+                "SELECT * FROM downloads WHERE video_id = ? AND media_type = ? LIMIT 1;",
+                (track.video_id, media_type),
             ).fetchone()
         return _row_to_record(row)
 
@@ -167,48 +177,87 @@ class DownloadRepository:
         video_id: str,
         status: str,
         error_message: Optional[str] = None,
+        media_type: Optional[str] = None,
     ) -> None:
         now = _utc_now_iso()
         with self._session(write=True) as conn:
-            conn.execute(
-                """
-                UPDATE downloads
-                SET status = ?, error_message = ?, updated_at = ?
-                WHERE video_id = ?;
-                """,
-                (status, error_message, now, video_id),
-            )
+            if media_type is not None:
+                conn.execute(
+                    """
+                    UPDATE downloads
+                    SET status = ?, error_message = ?, updated_at = ?
+                    WHERE video_id = ? AND media_type = ?;
+                    """,
+                    (status, error_message, now, video_id, media_type),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE downloads
+                    SET status = ?, error_message = ?, updated_at = ?
+                    WHERE video_id = ?;
+                    """,
+                    (status, error_message, now, video_id),
+                )
 
     def mark_status_many(
         self,
-        items: list[tuple[str, str, Optional[str]]],
+        items: list[tuple],
     ) -> None:
-        """Batch-update (video_id, status, error_message) in a single transaction."""
+        """Batch-update (video_id, status, error_message[, media_type]) in a single transaction."""
         if not items:
             return
         now = _utc_now_iso()
-        params = [(status, err, now, vid) for vid, status, err in items]
+        without_media: list[tuple[str, Optional[str], str, str]] = []
+        with_media: list[tuple[str, Optional[str], str, str, str]] = []
+        for entry in items:
+            if len(entry) >= 4 and entry[3] is not None:
+                vid, status, err, mtype = entry[0], entry[1], entry[2], entry[3]
+                with_media.append((status, err, now, vid, mtype))
+            else:
+                vid, status, err = entry[0], entry[1], entry[2]
+                without_media.append((status, err, now, vid))
         with self._session(write=True) as conn:
-            conn.executemany(
-                """
-                UPDATE downloads
-                SET status = ?, error_message = ?, updated_at = ?
-                WHERE video_id = ?;
-                """,
-                params,
-            )
+            if without_media:
+                conn.executemany(
+                    """
+                    UPDATE downloads
+                    SET status = ?, error_message = ?, updated_at = ?
+                    WHERE video_id = ?;
+                    """,
+                    without_media,
+                )
+            if with_media:
+                conn.executemany(
+                    """
+                    UPDATE downloads
+                    SET status = ?, error_message = ?, updated_at = ?
+                    WHERE video_id = ? AND media_type = ?;
+                    """,
+                    with_media,
+                )
 
-    def record_play(self, video_id: str) -> None:
+    def record_play(self, video_id: str, media_type: Optional[str] = None) -> None:
         now = _utc_now_iso()
         with self._session(write=True) as conn:
-            conn.execute(
-                """
-                UPDATE downloads
-                SET play_count = play_count + 1, last_played_at = ?, updated_at = ?
-                WHERE video_id = ?;
-                """,
-                (now, now, video_id),
-            )
+            if media_type is not None:
+                conn.execute(
+                    """
+                    UPDATE downloads
+                    SET play_count = play_count + 1, last_played_at = ?, updated_at = ?
+                    WHERE video_id = ? AND media_type = ?;
+                    """,
+                    (now, now, video_id, media_type),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE downloads
+                    SET play_count = play_count + 1, last_played_at = ?, updated_at = ?
+                    WHERE video_id = ?;
+                    """,
+                    (now, now, video_id),
+                )
 
     def list_all(self, limit: int = 500) -> list[DownloadRecord]:
         with self._session() as conn:
@@ -234,19 +283,59 @@ class DownloadRepository:
             ).fetchall()
         return [_row_to_record(row) for row in rows]
 
-    def delete_by_video_id(self, video_id: str) -> bool:
+    def delete_by_video_id(self, video_id: str, media_type: Optional[str] = None) -> bool:
         with self._session(write=True) as conn:
-            cursor = conn.execute(
-                "DELETE FROM downloads WHERE video_id = ?;",
-                (video_id,),
-            )
+            if media_type is not None:
+                cursor = conn.execute(
+                    "DELETE FROM downloads WHERE video_id = ? AND media_type = ?;",
+                    (video_id, media_type),
+                )
+            else:
+                cursor = conn.execute(
+                    "DELETE FROM downloads WHERE video_id = ?;",
+                    (video_id,),
+                )
             return cursor.rowcount > 0
 
-    def get_by_video_ids(self, video_ids: list[str]) -> list[DownloadRecord]:
+    def get_by_video_ids(
+        self,
+        video_ids: list[str],
+        media_type: Optional[str] = None,
+    ) -> list[DownloadRecord]:
         unique_ids = list(dict.fromkeys(vid for vid in video_ids if vid))
         if not unique_ids:
             return []
-        by_id: dict[str, DownloadRecord] = {}
+        by_id: dict[str, list[DownloadRecord]] = {}
+        with self._session() as conn:
+            for i in range(0, len(unique_ids), _SQLITE_IN_CHUNK_SIZE):
+                chunk = unique_ids[i : i + _SQLITE_IN_CHUNK_SIZE]
+                placeholders = ",".join("?" for _ in chunk)
+                if media_type is not None:
+                    rows = conn.execute(
+                        f"SELECT * FROM downloads WHERE video_id IN ({placeholders}) AND media_type = ? ORDER BY updated_at DESC, id DESC;",
+                        (*chunk, media_type),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        f"SELECT * FROM downloads WHERE video_id IN ({placeholders}) ORDER BY updated_at DESC, id DESC;",
+                        tuple(chunk),
+                    ).fetchall()
+                for row in rows:
+                    rec = _row_to_record(row)
+                    by_id.setdefault(rec.video_id, []).append(rec)
+        result: list[DownloadRecord] = []
+        for vid in unique_ids:
+            result.extend(by_id.get(vid, []))
+        return result
+
+    def get_by_pairs(self, pairs: list[tuple[str, str]]) -> dict[tuple[str, str], DownloadRecord]:
+        """Batch-fetch records keyed by exact (video_id, media_type)."""
+        unique_pairs = list(dict.fromkeys((vid, mt) for vid, mt in pairs if vid and mt))
+        if not unique_pairs:
+            return {}
+        unique_ids = list(dict.fromkeys(vid for vid, _ in unique_pairs))
+        pair_set = set(unique_pairs)
+        found: dict[tuple[str, str], DownloadRecord] = {}
         with self._session() as conn:
             for i in range(0, len(unique_ids), _SQLITE_IN_CHUNK_SIZE):
                 chunk = unique_ids[i : i + _SQLITE_IN_CHUNK_SIZE]
@@ -256,10 +345,13 @@ class DownloadRepository:
                     tuple(chunk),
                 ).fetchall()
                 for row in rows:
-                    by_id[str(row["video_id"])] = _row_to_record(row)
-        return [by_id[vid] for vid in unique_ids if vid in by_id]
+                    rec = _row_to_record(row)
+                    key = (rec.video_id, rec.media_type)
+                    if key in pair_set:
+                        found[key] = rec
+        return found
 
-    def delete_many(self, video_ids: list[str]) -> int:
+    def delete_many(self, video_ids: list[str], media_type: Optional[str] = None) -> int:
         unique_ids = list(dict.fromkeys(vid for vid in video_ids if vid))
         if not unique_ids:
             return 0
@@ -268,30 +360,80 @@ class DownloadRepository:
             for i in range(0, len(unique_ids), _SQLITE_IN_CHUNK_SIZE):
                 chunk = unique_ids[i : i + _SQLITE_IN_CHUNK_SIZE]
                 placeholders = ",".join("?" for _ in chunk)
-                cursor = conn.execute(
-                    f"DELETE FROM downloads WHERE video_id IN ({placeholders});",
-                    tuple(chunk),
-                )
+                if media_type is not None:
+                    cursor = conn.execute(
+                        f"DELETE FROM downloads WHERE video_id IN ({placeholders}) AND media_type = ?;",
+                        (*chunk, media_type),
+                    )
+                else:
+                    cursor = conn.execute(
+                        f"DELETE FROM downloads WHERE video_id IN ({placeholders});",
+                        tuple(chunk),
+                    )
                 deleted += int(cursor.rowcount)
         return deleted
 
-    def update_metadata(self, video_id: str, title: str, artist: str) -> Optional[DownloadRecord]:
+    def delete_many_pairs(self, pairs: list[tuple[str, str]]) -> int:
+        """Delete exact (video_id, media_type) rows in a single transaction."""
+        unique_pairs = list(dict.fromkeys((vid, mt) for vid, mt in pairs if vid and mt))
+        if not unique_pairs:
+            return 0
+        with self._session(write=True) as conn:
+            cursor = conn.executemany(
+                "DELETE FROM downloads WHERE video_id = ? AND media_type = ?;",
+                unique_pairs,
+            )
+            return int(cursor.rowcount)
+
+    def delete_missing(self) -> int:
+        """Delete history rows marked missing or whose physical file no longer exists."""
+        rows = self.list_all(limit=10000)
+        missing_pairs: list[tuple[str, str]] = []
+        for rec in rows:
+            if rec.status == "missing":
+                missing_pairs.append((rec.video_id, rec.media_type))
+                continue
+            if rec.status == "completed" and rec.file_path and not Path(rec.file_path).is_file():
+                missing_pairs.append((rec.video_id, rec.media_type))
+        return self.delete_many_pairs(missing_pairs)
+
+    def update_metadata(
+        self,
+        video_id: str,
+        title: str,
+        artist: str,
+        media_type: Optional[str] = None,
+    ) -> Optional[DownloadRecord]:
         """Update editable title/artist fields for a downloaded track record."""
         cleaned_title = title.strip()
         if not video_id or not cleaned_title:
             return None
         now = _utc_now_iso()
         with self._session(write=True) as conn:
-            conn.execute(
-                """
-                UPDATE downloads
-                SET title = ?, artist = ?, updated_at = ?
-                WHERE video_id = ?;
-                """,
-                (cleaned_title, artist.strip(), now, video_id),
-            )
-            row = conn.execute(
-                "SELECT * FROM downloads WHERE video_id = ? LIMIT 1;",
-                (video_id,),
-            ).fetchone()
+            if media_type is not None:
+                conn.execute(
+                    """
+                    UPDATE downloads
+                    SET title = ?, artist = ?, updated_at = ?
+                    WHERE video_id = ? AND media_type = ?;
+                    """,
+                    (cleaned_title, artist.strip(), now, video_id, media_type),
+                )
+                row = conn.execute(
+                    "SELECT * FROM downloads WHERE video_id = ? AND media_type = ? LIMIT 1;",
+                    (video_id, media_type),
+                ).fetchone()
+            else:
+                conn.execute(
+                    """
+                    UPDATE downloads
+                    SET title = ?, artist = ?, updated_at = ?
+                    WHERE video_id = ?;
+                    """,
+                    (cleaned_title, artist.strip(), now, video_id),
+                )
+                row = conn.execute(
+                    "SELECT * FROM downloads WHERE video_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1;",
+                    (video_id,),
+                ).fetchone()
         return _row_to_record(row) if row is not None else None

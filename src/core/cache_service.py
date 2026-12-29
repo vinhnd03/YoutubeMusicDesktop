@@ -46,35 +46,36 @@ class CacheService:
         return CacheHit(record=record, path=path), None
 
     def lookup(self, video_id: str, media_type: Optional[str] = None) -> Optional[CacheHit]:
-        record = self.repo.get_by_video_id(video_id)
+        record = self.repo.get_by_video_id(video_id, media_type=media_type)
         if record is None:
             return None
         hit, stale_reason = self._validate_record(record, media_type)
         if stale_reason is not None:
-            self.repo.mark_status(video_id, "missing", stale_reason)
+            self.repo.mark_status(video_id, "missing", stale_reason, media_type=record.media_type)
         return hit
 
     def lookup_many(self, tracks: list[TrackInfo]) -> dict[str, CacheHit]:
-        """Batch-check cache entries for multiple tracks in one DB query."""
+        """Batch-check cache entries for multiple tracks keyed by (video_id, media_type)."""
         if not tracks:
             return {}
-        video_ids = [t.video_id for t in tracks]
-        records_by_id = {rec.video_id: rec for rec in self.repo.get_by_video_ids(video_ids)}
+        pairs = [(t.video_id, t.media_type) for t in tracks]
+        records_by_pair = self.repo.get_by_pairs(pairs)
 
         hits: dict[str, CacheHit] = {}
-        stale_updates: list[tuple[str, str, Optional[str]]] = []
-        seen_stale: set[str] = set()
+        stale_updates: list[tuple[str, str, Optional[str], str]] = []
+        seen_stale: set[tuple[str, str]] = set()
 
         for track in tracks:
-            record = records_by_id.get(track.video_id)
+            key = (track.video_id, track.media_type)
+            record = records_by_pair.get(key)
             if record is None:
                 continue
             hit, stale_reason = self._validate_record(record, track.media_type)
             if hit is not None:
                 hits[track.video_id] = hit
-            elif stale_reason is not None and track.video_id not in seen_stale:
-                seen_stale.add(track.video_id)
-                stale_updates.append((track.video_id, "missing", stale_reason))
+            elif stale_reason is not None and key not in seen_stale:
+                seen_stale.add(key)
+                stale_updates.append((track.video_id, "missing", stale_reason, record.media_type))
 
         if stale_updates:
             self.repo.mark_status_many(stale_updates)

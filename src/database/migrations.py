@@ -5,7 +5,7 @@ from pathlib import Path
 
 from src.database.connection import session
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _MIGRATION_V1 = """
 CREATE TABLE IF NOT EXISTS downloads (
@@ -115,6 +115,72 @@ def _apply_migration_v3(conn: sqlite3.Connection) -> None:
 
 def _apply_migration_v4(conn: sqlite3.Connection) -> None:
     conn.executescript(_MIGRATION_V4)
+    conn.execute("PRAGMA user_version = 4;")
+
+
+_MIGRATION_V5_REBUILD_DOWNLOADS = """
+CREATE TABLE downloads_new (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id        TEXT    NOT NULL,
+    source_url      TEXT    NOT NULL,
+    title           TEXT    NOT NULL,
+    artist          TEXT    NOT NULL DEFAULT '',
+    duration_sec    INTEGER NOT NULL DEFAULT 0,
+    file_path       TEXT    NOT NULL,
+    file_size_bytes INTEGER NOT NULL DEFAULT 0,
+    audio_format    TEXT    NOT NULL DEFAULT 'mp3',
+    bitrate_kbps    INTEGER NOT NULL DEFAULT 192,
+    thumbnail_url   TEXT,
+    playlist_id     TEXT,
+    playlist_index  INTEGER,
+    status          TEXT    NOT NULL DEFAULT 'completed'
+                            CHECK (status IN ('pending', 'downloading', 'completed', 'failed', 'missing')),
+    error_message   TEXT,
+    download_count  INTEGER NOT NULL DEFAULT 1,
+    play_count      INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT    NOT NULL,
+    updated_at      TEXT    NOT NULL,
+    last_played_at  TEXT,
+    media_type      TEXT    NOT NULL DEFAULT 'audio',
+    quality_label   TEXT    NOT NULL DEFAULT '',
+    UNIQUE(video_id, media_type)
+);
+
+INSERT INTO downloads_new (
+    id, video_id, source_url, title, artist, duration_sec,
+    file_path, file_size_bytes, audio_format, bitrate_kbps,
+    thumbnail_url, playlist_id, playlist_index, status, error_message,
+    download_count, play_count, created_at, updated_at, last_played_at,
+    media_type, quality_label
+)
+SELECT
+    id, video_id, source_url, title, artist, duration_sec,
+    file_path, file_size_bytes, audio_format, bitrate_kbps,
+    thumbnail_url, playlist_id, playlist_index, status, error_message,
+    download_count, play_count, created_at, updated_at, last_played_at,
+    COALESCE(NULLIF(media_type, ''), 'audio'),
+    COALESCE(quality_label, '')
+FROM downloads;
+
+DROP TABLE downloads;
+ALTER TABLE downloads_new RENAME TO downloads;
+
+CREATE INDEX IF NOT EXISTS idx_downloads_status
+    ON downloads (status);
+
+CREATE INDEX IF NOT EXISTS idx_downloads_created_at
+    ON downloads (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_downloads_playlist
+    ON downloads (playlist_id, playlist_index);
+
+CREATE INDEX IF NOT EXISTS idx_downloads_video_media
+    ON downloads (video_id, media_type);
+"""
+
+
+def _apply_migration_v5(conn: sqlite3.Connection) -> None:
+    conn.executescript(_MIGRATION_V5_REBUILD_DOWNLOADS)
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
 
 
@@ -137,4 +203,7 @@ def run_migrations(db_path: Path) -> int:
         if current < 4:
             _apply_migration_v4(conn)
             current = 4
+        if current < 5:
+            _apply_migration_v5(conn)
+            current = 5
     return current

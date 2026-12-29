@@ -126,8 +126,9 @@ def build_local_media_item(file_path: Path | str) -> Optional[LocalMediaItem]:
 def scan_local_folder(
     folder_path: Path | str,
     extensions: Iterable[str] = LOCAL_MEDIA_EXTENSIONS,
+    recursive: bool = False,
 ) -> list[LocalMediaItem]:
-    """Scan only the top level (depth 1) of folder_path for supported media files."""
+    """Scan folder_path (top-level or recursive) for supported media files."""
     folder = Path(folder_path)
     if not folder.is_dir():
         raise FileNotFoundError(f"Thư mục không tồn tại: {folder}")
@@ -135,19 +136,39 @@ def scan_local_folder(
     allowed = {ext.lower() for ext in extensions}
     items: list[LocalMediaItem] = []
 
-    for entry in folder.iterdir():
-        try:
-            if not entry.is_file():
+    if recursive:
+        seen_paths: set[str] = set()
+        for root, _dirs, files in os.walk(folder, followlinks=False):
+            root_path = Path(root)
+            for fname in files:
+                entry = root_path / fname
+                try:
+                    if entry.suffix.lower() not in allowed or not entry.is_file():
+                        continue
+                    norm = normalize_local_path(entry)
+                    if norm in seen_paths:
+                        continue
+                    seen_paths.add(norm)
+                except OSError as exc:
+                    logger.debug("Skipping inaccessible entry %s: %s", entry, exc)
+                    continue
+                item = build_local_media_item(entry)
+                if item is not None:
+                    items.append(item)
+    else:
+        for entry in folder.iterdir():
+            try:
+                if not entry.is_file():
+                    continue
+                if entry.suffix.lower() not in allowed:
+                    continue
+            except OSError as exc:
+                logger.debug("Skipping inaccessible entry %s: %s", entry, exc)
                 continue
-            if entry.suffix.lower() not in allowed:
-                continue
-        except OSError as exc:
-            logger.debug("Skipping inaccessible entry %s: %s", entry, exc)
-            continue
 
-        item = build_local_media_item(entry)
-        if item is not None:
-            items.append(item)
+            item = build_local_media_item(entry)
+            if item is not None:
+                items.append(item)
 
     items.sort(key=lambda item: item.title.casefold())
     return items
@@ -163,15 +184,21 @@ class LocalScanWorker(QThread):
         self,
         folder_path: Path | str,
         extensions: Iterable[str] = LOCAL_MEDIA_EXTENSIONS,
+        recursive: bool = False,
         parent: Optional[object] = None,
     ) -> None:
         super().__init__(parent)
         self._folder_path = str(folder_path)
         self._extensions = tuple(extensions)
+        self._recursive = bool(recursive)
 
     def run(self) -> None:
         try:
-            items = scan_local_folder(self._folder_path, extensions=self._extensions)
+            items = scan_local_folder(
+                self._folder_path,
+                extensions=self._extensions,
+                recursive=self._recursive,
+            )
         except Exception as exc:
             self.scan_failed.emit(f"Không thể đọc thư mục:\n{exc}")
             return

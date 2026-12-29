@@ -130,6 +130,8 @@ class PlaylistPanel(QWidget):
     remove_items_requested = pyqtSignal(int, list)  # playlist_id, list[int] item_ids
     reorder_items_requested = pyqtSignal(int, list)  # playlist_id, list[int] ordered_item_ids
     edit_metadata_requested = pyqtSignal(str)  # file_path
+    import_m3u_requested = pyqtSignal()
+    export_m3u_requested = pyqtSignal(int)  # playlist_id
 
     def __init__(self, theme: str = "dark", parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -195,9 +197,24 @@ class PlaylistPanel(QWidget):
         side_actions.addWidget(self.rename_button, stretch=1)
         side_actions.addWidget(self.delete_button, stretch=1)
 
+        m3u_actions = QHBoxLayout()
+        m3u_actions.setSpacing(6)
+        self.import_m3u_button = QPushButton(tr("playlist.import_m3u"), sidebar)
+        self.import_m3u_button.setObjectName("queueToolbarBtn")
+        self.import_m3u_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.import_m3u_button.clicked.connect(self.import_m3u_requested.emit)
+        self.export_m3u_button = QPushButton(tr("playlist.export_m3u"), sidebar)
+        self.export_m3u_button.setObjectName("queueToolbarBtn")
+        self.export_m3u_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.export_m3u_button.setEnabled(False)
+        self.export_m3u_button.clicked.connect(self._emit_export_m3u)
+        m3u_actions.addWidget(self.import_m3u_button, stretch=1)
+        m3u_actions.addWidget(self.export_m3u_button, stretch=1)
+
         side_layout.addLayout(side_header)
         side_layout.addWidget(self.playlist_list, stretch=1)
         side_layout.addLayout(side_actions)
+        side_layout.addLayout(m3u_actions)
 
         # Right content area: stacked empty state vs active playlist view
         self._right_stack = QStackedWidget(splitter)
@@ -414,6 +431,8 @@ class PlaylistPanel(QWidget):
         self.rename_button.setText(tr("common.rename"))
         self.delete_button.setText(tr("common.delete"))
         self.delete_button.setToolTip(tr("playlist.delete_tip"))
+        self.import_m3u_button.setText(tr("playlist.import_m3u"))
+        self.export_m3u_button.setText(tr("playlist.export_m3u"))
         self._empty_title_label.setText(tr("playlist.empty_title"))
         self._empty_desc_label.setText(tr("playlist.empty_desc"))
         self.empty_create_button.setText(tr("playlist.empty_create"))
@@ -662,6 +681,7 @@ class PlaylistPanel(QWidget):
         has_selection = self._current_playlist_id_from_list() is not None
         self.rename_button.setEnabled(has_selection)
         self.delete_button.setEnabled(has_selection)
+        self.export_m3u_button.setEnabled(has_selection)
 
     def _refresh_action_states(self) -> None:
         has_playlist = self._current_playlist is not None
@@ -776,6 +796,11 @@ class PlaylistPanel(QWidget):
         pid = self._current_playlist_id_from_list()
         if pid is not None:
             self.delete_playlist_requested.emit(pid)
+
+    def _emit_export_m3u(self) -> None:
+        pid = self._current_playlist_id_from_list()
+        if pid is not None:
+            self.export_m3u_requested.emit(pid)
 
     def _emit_add_files(self) -> None:
         if self._current_playlist is not None:

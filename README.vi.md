@@ -18,7 +18,9 @@
   - Video (`mp4` / `mkv` / `webm`, chất lượng `best` hoặc `360p`–`2160p`) kèm tùy chọn nhúng phụ đề (`vi,en` mặc định), thumbnail và metadata.
 - **Smart Caching:** Kiểm tra `video_id` trong SQLite và xác minh file thực tế trên ổ đĩa; phát ngay nếu đã có cache hợp lệ.
 - **Hàng đợi & tải trước (Prefetch Queue):** Hỗ trợ link đơn và playlist — tải và tùy chọn phát bài #1 ngay trong khi tải ngầm các bài tiếp theo; hỗ trợ hủy, thử lại, ưu tiên và thao tác hàng loạt.
-- **Trình phát đầy đủ:** Màn hình Đang phát, Trộn bài (Shuffle), Lặp (`off` / `all` / `one`), chỉnh âm lượng, chọn thiết bị phát âm thanh (tự động fallback về mặc định hệ thống), chống giật thanh tua (Seek Bar).
+- **Trình phát cân đối & đầy đủ:** Màn hình Đang phát tự cân đối tỷ lệ (40/60 cho đĩa nhạc vuông; 13:7 màn hình rộng cho video kèm nút Toàn màn hình & mở ngoài), Trộn bài (Shuffle), Lặp (`off` / `all` / `one`), chỉnh âm lượng, chọn thiết bị phát âm thanh (tự động fallback về mặc định hệ thống), chống giật thanh tua (Seek Bar).
+- **Xem trước & tự động tải mô tả (description):** Hỗ trợ link đơn, playlist và tìm kiếm; tự động tải mô tả cho bài đang chọn (nhấp vào tiêu đề bài hát hoặc nút `i` trong playlist để xem chi tiết).
+- **Cookie YouTube tối giản & hướng dẫn người mới:** Nút **Đăng nhập & Lấy Cookie** 1 chạm mở hồ sơ trình duyệt riêng, tự động chỉ giữ cookie xác thực YouTube/Google cần thiết (lọc bỏ cookie hết hạn, trùng lặp, theo dõi và website thừa). File `cookies.txt` thủ công được kiểm tra chỉ đọc để cảnh báo nếu có cookie thừa.
 - **Playlist & Media trên máy:** Tạo/quản lý playlist âm thanh cục bộ (`.mp3`, `.wav`, `.flac`, `.m4a`, `.ogg`, `.aac`) và duyệt thư mục local (`.mp3`, `.mp4`, `.webp`), hỗ trợ xóa vào Recycle Bin.
 - **Chống khóa file Windows:** Tự giải phóng file handle khỏi `QMediaPlayer` trước khi xóa hoặc ghi đè file.
 - **Song ngữ & Giao diện sáng/tối:** Chuyển đổi nhanh Tiếng Việt (`vi`) / English (`en`) và theme Dark / Light (`src/ui/styles/`).
@@ -128,13 +130,22 @@ Các cờ hỗ trợ: `-Clean`, `-ResetData`, `-SkipTests`, `-Launch`.
 Build độc lập không dính dữ liệu cá nhân, tự chép `HUONG_DAN.txt`, `GUIDE_EN.txt`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, nén `.zip` và xuất mã kiểm tra `.sha256`:
 
 ```powershell
-.\release.ps1 -Version 1.0.2
+.\release.ps1 -Version 1.0.4
 ```
+
+## Hướng dẫn lấy Cookie YouTube (Cho người mới bắt đầu)
+
+Bạn chỉ cần cookie khi YouTube yêu cầu xác minh không phải bot, giới hạn truy cập (HTTP 429), hoặc khi tải video riêng tư / hội viên.
+
+1. **Khuyên dùng (1 chạm, không cần tiện ích):** Mở **Cài đặt → Mạng & Tài khoản → Tài khoản YouTube & Cookies**, bấm **Đăng nhập & Lấy Cookie** và đăng nhập YouTube trong cửa sổ trình duyệt riêng. App sẽ tự động lọc bỏ cookie thừa / hết hạn / theo dõi, chỉ giữ lại cookie xác thực YouTube/Google cần thiết và lưu vào `cookies.txt` (nếu chưa tự lưu thì bấm **Lưu ngay**).
+2. **Thủ công (`cookies.txt`):** Đăng nhập `youtube.com`, cài tiện ích **Get cookies.txt LOCALLY**, **chỉ xuất cookie của `youtube.com`** (không xuất toàn bộ website) ở định dạng Netscape, sau đó chọn file tại **Cài đặt → File cookie (cookies.txt)**. App sẽ kiểm tra chỉ đọc và cảnh báo nếu file có cookie thừa hoặc domain lạ.
+3. **Bảo mật:** Không chia sẻ file `cookies.txt`. Nên dùng tài khoản Google phụ nếu tải nhiều. Dùng **Làm mới Cookie** khi hết hạn hoặc **Đăng xuất & Xóa** để xóa cả `cookies.txt` và `yt_auth_profile\`.
 
 ## Khắc phục lỗi thường gặp
 
-- **Lỗi "xác minh không phải bot" / HTTP 429:** Đợi ít phút rồi thử lại, hoặc xuất file `cookies.txt` (định dạng Netscape) từ trình duyệt đang đăng nhập YouTube và chọn tại **Cài đặt → File cookie (cookies.txt)**. Không nên ưu tiên đọc cookie trực tiếp từ Chrome/Edge mới trên Windows do bảo mật DPAPI/App-Bound.
-- **Lỗi tải sau một thời gian sử dụng:** Cập nhật `yt-dlp` (nếu chạy từ source) hoặc tải bản release mới của ứng dụng.
+- **Lỗi "xác minh không phải bot" / HTTP 429:** Nhấn nút **Hướng dẫn lấy cookie** trên thẻ lỗi hoặc mở **Cài đặt → Mạng & Tài khoản → Hướng dẫn lấy cookie** và làm theo các bước trên. Không nên ưu tiên đọc cookie trực tiếp từ Chrome/Edge mới trên Windows do bảo mật DPAPI/App-Bound.
+- **Không thấy mô tả (description) với URL playlist / `watch?v=...&list=...`:** App tự động tải chi tiết và mô tả cho bài đang chọn khi mở playlist; bạn có thể nhấp trực tiếp vào tiêu đề bài hát hoặc nút `(i)` để xem bài khác.
+- **Lỗi tải sau một thời gian sử dụng:** Cập nhật `yt-dlp` tại **Cài đặt → Hệ thống & Bảo trì → Kiểm tra & Cập nhật yt-dlp** (hoặc `pip install -U yt-dlp` nếu chạy từ mã nguồn).
 - **Lỗi khởi động / cần báo lỗi:** Kiểm tra file `logs\app.log` trong thư mục ứng dụng.
 
 ## Giấy phép & Tuân thủ

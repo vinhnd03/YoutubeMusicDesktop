@@ -17,7 +17,7 @@ from PyQt6.QtCore import QThread, pyqtSignal
 from src.core.models import AppConfig, TrackInfo
 from src.i18n import tr
 from src.utils.paths import get_deno_path, get_ffmpeg_dir, get_resource_path
-from src.utils.sanitize import build_safe_output_path
+from src.utils.sanitize import build_safe_output_path, render_filename_stem, sanitize_filename
 
 logger = logging.getLogger("yt_music.downloader")
 
@@ -41,6 +41,38 @@ class DownloadResult:
 def parse_subtitle_langs(raw_langs: str) -> list[str]:
     langs = [item.strip() for item in (raw_langs or "").split(",") if item.strip()]
     return langs or ["vi", "en"]
+
+
+def parse_sponsorblock_categories(raw_cats: str) -> list[str]:
+    valid = {
+        "sponsor",
+        "intro",
+        "outro",
+        "selfpromo",
+        "preview",
+        "filler",
+        "interaction",
+        "music_offtopic",
+    }
+    cats = [item.strip().lower() for item in (raw_cats or "").split(",") if item.strip().lower() in valid]
+    return cats or ["music_offtopic", "sponsor", "intro", "outro"]
+
+
+def build_audio_format_selector(audio_format: str) -> str:
+    fmt = (audio_format or "mp3").lower()
+    if fmt == "m4a":
+        return "bestaudio[ext=m4a]/bestaudio/best"
+    if fmt == "opus":
+        return "bestaudio[acodec=opus]/bestaudio/best"
+    return "bestaudio/best"
+
+
+def apply_common_network_opts(ydl_opts: dict[str, Any], config: AppConfig) -> None:
+    if config.download_rate_limit_kbps > 0:
+        ydl_opts["ratelimit"] = int(config.download_rate_limit_kbps) * 1024
+    proxy = (config.proxy_url or "").strip()
+    if proxy:
+        ydl_opts["proxy"] = proxy
 
 
 def build_video_format_selector(video_format: str, video_quality: str) -> str:
@@ -673,13 +705,40 @@ class YtDlpWorker(QThread):
             self.status_message.emit(self.track.video_id, msg)
 
     def _build_stem(self, track: TrackInfo) -> str:
-        if track.artist:
-            return f"{track.title} - {track.artist}"
-        return track.title
+        return render_filename_stem(self.config.filename_template, track)
+
+    def _resolve_target_output_dir(self, track: TrackInfo) -> Path:
+        base = self.output_dir
+        if self.config.playlist_create_subfolder and track.playlist_title:
+            safe_pl = sanitize_filename(track.playlist_title, fallback="playlist", max_length=64)
+            target = (base / safe_pl).resolve()
+            if target.parent == base.resolve():
+                target.mkdir(parents=True, exist_ok=True)
+                return target
+        base.mkdir(parents=True, exist_ok=True)
+        return base
 
     def _build_audio_opts(self, temp_dir: Path, ffmpeg_dir: Path) -> dict[str, Any]:
-        return {
-            "format": "bestaudio/best",
+        fmt = (self.config.audio_format or "mp3").lower()
+        extract_pp: dict[str, Any] = {
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": fmt,
+        }
+        if fmt != "flac":
+            extract_pp["preferredquality"] = str(self.config.bitrate_kbps)
+        postprocessors: list[dict[str, Any]] = [extract_pp]
+        if self.config.sponsorblock_enabled:
+            cats = parse_sponsorblock_categories(self.config.sponsorblock_categories)
+            postprocessors.insert(0, {"key": "ModifyChapters", "remove_sponsor_segments": cats})
+            postprocessors.insert(0, {"key": "SponsorBlock", "categories": cats, "when": "after_filter"})
+        if fmt != "mp3":
+            if self.config.write_metadata:
+                postprocessors.append({"key": "FFmpegMetadata", "add_metadata": True})
+            if self.config.embed_thumbnail and fmt in ("m4a", "flac", "opus"):
+                postprocessors.append({"key": "EmbedThumbnail"})
+
+        opts: dict[str, Any] = {
+            "format": build_audio_format_selector(fmt),
             "outtmpl": str(temp_dir / "%(id)s.%(ext)s"),
             "ffmpeg_location": str(ffmpeg_dir),
             "writethumbnail": self.config.embed_thumbnail,
@@ -693,19 +752,25 @@ class YtDlpWorker(QThread):
             "fragment_retries": 3,
             "socket_timeout": 15,
             "progress_hooks": [self._progress_hook],
-            "postprocessors": [
-                {
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": self.config.audio_format,
-                    "preferredquality": str(self.config.bitrate_kbps),
-                }
-            ],
+            "postprocessors": postprocessors,
         }
+        if self.config.download_loudnorm_enabled:
+            target_lufs = max(-24.0, min(-8.0, float(self.config.loudness_target_lufs)))
+            opts["postprocessor_args"] = {
+                "extractaudio": ["-af", f"loudnorm=I={target_lufs:.1f}:TP=-1.5:LRA=11"]
+            }
+        apply_common_network_opts(opts, self.config)
+        return opts
 
     def _build_video_opts(self, temp_dir: Path, ffmpeg_dir: Path) -> dict[str, Any]:
         fmt = self.config.video_format
         can_embed_thumb = self.config.embed_video_thumbnail and fmt in ("mp4", "mkv")
         can_embed_subs = self.config.embed_subtitles and fmt in ("mp4", "mkv")
+        postprocessors = build_video_postprocessors(self.config)
+        if self.config.sponsorblock_enabled:
+            cats = parse_sponsorblock_categories(self.config.sponsorblock_categories)
+            postprocessors.insert(0, {"key": "ModifyChapters", "remove_sponsor_segments": cats})
+            postprocessors.insert(0, {"key": "SponsorBlock", "categories": cats, "when": "after_filter"})
         opts: dict[str, Any] = {
             "format": build_video_format_selector(fmt, self.config.video_quality),
             "merge_output_format": fmt,
@@ -722,12 +787,13 @@ class YtDlpWorker(QThread):
             "fragment_retries": 3,
             "socket_timeout": 15,
             "progress_hooks": [self._progress_hook],
-            "postprocessors": build_video_postprocessors(self.config),
+            "postprocessors": postprocessors,
         }
         if can_embed_subs:
             opts["writesubtitles"] = True
             opts["subtitleslangs"] = parse_subtitle_langs(self.config.subtitle_langs)
             opts["subtitlesformat"] = "srt/best"
+        apply_common_network_opts(opts, self.config)
         return opts
 
     def run(self) -> None:
@@ -763,7 +829,7 @@ class YtDlpWorker(QThread):
                     fmt_sel = (
                         build_video_format_selector(self.config.video_format, self.config.video_quality)
                         if is_video
-                        else "bestaudio/best"
+                        else build_audio_format_selector(self.config.audio_format)
                     )
                     ok, sub_err, sub_warn, was_cancelled = run_download_subprocess(
                         binary_path=ext_engine.executable_path,
@@ -802,6 +868,7 @@ class YtDlpWorker(QThread):
                     playlist_id=self.track.playlist_id,
                     idx=self.track.playlist_index,
                     media_type=self.track.media_type,
+                    playlist_title=self.track.playlist_title,
                 )
                 track = enriched if enriched is not None else self.track
 
@@ -812,7 +879,7 @@ class YtDlpWorker(QThread):
                     )
                 temp_output = candidates[0]
 
-                if not is_video:
+                if not is_video and target_ext.lower() == "mp3":
                     cover_jpeg: Optional[bytes] = None
                     if self.config.embed_thumbnail:
                         raw_cover = _load_thumbnail_bytes(temp_dir, track.thumbnail_url)
@@ -832,10 +899,23 @@ class YtDlpWorker(QThread):
                             artist=track.artist,
                             cover_jpeg=cover_jpeg if self.config.embed_thumbnail else None,
                         )
+                elif not is_video and self.config.write_metadata:
+                    try:
+                        from mutagen import File as MutagenFile
+
+                        media = MutagenFile(str(temp_output), easy=True)
+                        if media is not None and getattr(media, "tags", None) is not None:
+                            media.tags["title"] = [track.title]
+                            if track.artist:
+                                media.tags["artist"] = [track.artist]
+                            media.save()
+                    except Exception as exc:
+                        logger.debug("Non-MP3 tag write skipped for %s: %s", temp_output.name, exc)
 
                 self._check_cancelled()
+                resolved_target_dir = self._resolve_target_output_dir(track)
                 final_path = build_safe_output_path(
-                    self.output_dir,
+                    resolved_target_dir,
                     self._build_stem(track),
                     ext=f".{target_ext}",
                 )
@@ -849,11 +929,12 @@ class YtDlpWorker(QThread):
                 else:
                     shutil.move(str(temp_output), str(final_path))
 
-                quality_label = (
-                    format_video_quality_label(self.config.video_format, self.config.video_quality)
-                    if is_video
-                    else f"{self.config.audio_format.upper()} · {self.config.bitrate_kbps} kbps"
-                )
+                if is_video:
+                    quality_label = format_video_quality_label(self.config.video_format, self.config.video_quality)
+                elif target_ext.lower() == "flac":
+                    quality_label = "FLAC · Lossless"
+                else:
+                    quality_label = f"{self.config.audio_format.upper()} · {self.config.bitrate_kbps} kbps"
                 self.progress.emit(track.video_id, 100.0, 0.0, 0)
                 self.finished_track.emit(
                     DownloadResult(
@@ -862,7 +943,7 @@ class YtDlpWorker(QThread):
                         staged_path=staged_path,
                         file_size_bytes=file_size,
                         audio_format=target_ext,
-                        bitrate_kbps=0 if is_video else self.config.bitrate_kbps,
+                        bitrate_kbps=0 if (is_video or target_ext.lower() == "flac") else self.config.bitrate_kbps,
                         media_type="video" if is_video else "audio",
                         quality_label=quality_label,
                     )
@@ -874,3 +955,192 @@ class YtDlpWorker(QThread):
             logger.exception("Download failed for %s", self.track.video_id)
             classified = classify_ytdlp_error(_iter_exception_messages(exc), fallback=str(exc))
             self.failed.emit(self.track.video_id, classified.message)
+
+
+class TrackDetailWorker(QThread):
+    """On-demand worker fetching full metadata for a single playlist track."""
+
+    detail_ready = pyqtSignal(str, object)  # video_id, TrackInfo
+    detail_failed = pyqtSignal(str, str)  # video_id, error_message
+
+    def __init__(
+        self,
+        track: TrackInfo,
+        config: AppConfig,
+        app_data_dir: Optional[Path] = None,
+        parent: Optional[Any] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._track = track
+        self._config = config
+        self._app_data_dir = Path(app_data_dir) if app_data_dir is not None else None
+
+    def run(self) -> None:
+        collector = _YtdlpMessageCollector()
+        info: Optional[dict[str, Any]] = None
+        ext_engine = None
+        if self._app_data_dir is not None and self._config.ytdlp_prefer_external_binary:
+            from src.core.ytdlp_updater import resolve_active_ytdlp_engine
+
+            candidate = resolve_active_ytdlp_engine(self._app_data_dir, prefer_external=True)
+            if candidate.executable_path is not None:
+                ext_engine = candidate
+
+        try:
+            if ext_engine is not None and ext_engine.executable_path is not None:
+                from src.core.ytdlp_subprocess import run_metadata_subprocess
+
+                info, sub_err, sub_warn = run_metadata_subprocess(
+                    ext_engine.executable_path,
+                    self._track.source_url,
+                    self._config,
+                    flat_playlist=False,
+                )
+                collector.errors.extend(sub_err)
+                collector.warnings.extend(sub_warn)
+            else:
+                import yt_dlp
+
+                ydl_opts: dict[str, Any] = {
+                    "quiet": True,
+                    "no_warnings": True,
+                    "skip_download": True,
+                    "noplaylist": True,
+                    "extract_flat": False,
+                    "socket_timeout": 15,
+                    "logger": collector,
+                }
+                _apply_js_runtimes(ydl_opts)
+                _apply_browser_cookies(ydl_opts, self._config)
+                apply_common_network_opts(ydl_opts, self._config)
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    info = ydl.extract_info(self._track.source_url, download=False)
+            if not isinstance(info, dict):
+                self.detail_failed.emit(self._track.video_id, tr("err.not_found"))
+                return
+            enriched = _normalize_track_entry(
+                info,
+                playlist_id=self._track.playlist_id,
+                idx=self._track.playlist_index,
+                media_type=self._track.media_type,
+                config=self._config,
+                playlist_title=self._track.playlist_title,
+            )
+            if enriched is None:
+                self.detail_failed.emit(self._track.video_id, tr("err.not_found"))
+                return
+            self.detail_ready.emit(self._track.video_id, enriched)
+        except Exception as exc:
+            classified = classify_ytdlp_error([*collector.errors, *_iter_exception_messages(exc)], fallback=str(exc))
+            self.detail_failed.emit(self._track.video_id, classified.message)
+
+
+class SearchWorker(QThread):
+    """Search YouTube via yt-dlp ytsearchN: without downloading."""
+
+    results_ready = pyqtSignal(str, list)  # query, list[TrackInfo]
+    error_occurred = pyqtSignal(str)
+
+    def __init__(
+        self,
+        query: str,
+        config: AppConfig,
+        limit: int = 10,
+        parent: Optional[Any] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._query = query.strip()
+        self._config = config
+        self._limit = max(1, min(25, int(limit)))
+
+    def run(self) -> None:
+        if not self._query:
+            self.error_occurred.emit(tr("err.invalid_url"))
+            return
+        collector = _YtdlpMessageCollector()
+        try:
+            import yt_dlp
+
+            ydl_opts: dict[str, Any] = {
+                "quiet": True,
+                "no_warnings": True,
+                "skip_download": True,
+                "extract_flat": True,
+                "socket_timeout": 15,
+                "logger": collector,
+            }
+            _apply_js_runtimes(ydl_opts)
+            _apply_browser_cookies(ydl_opts, self._config)
+            apply_common_network_opts(ydl_opts, self._config)
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(f"ytsearch{self._limit}:{self._query}", download=False)
+            entries = info.get("entries") if isinstance(info, dict) else None
+            tracks: list[TrackInfo] = []
+            if entries:
+                for idx, entry in enumerate(entries, start=1):
+                    if not isinstance(entry, dict):
+                        continue
+                    tr_obj = _normalize_track_entry(
+                        entry,
+                        idx=idx,
+                        media_type=self._config.download_mode,
+                        config=self._config,
+                        playlist_title=f"Search: {self._query}",
+                    )
+                    if tr_obj is not None:
+                        tracks.append(tr_obj)
+            if not tracks:
+                self.error_occurred.emit(tr("err.no_valid_tracks"))
+                return
+            self.results_ready.emit(self._query, tracks)
+        except Exception as exc:
+            classified = classify_ytdlp_error([*collector.errors, *_iter_exception_messages(exc)], fallback=str(exc))
+            self.error_occurred.emit(classified.message)
+
+
+class StreamUrlWorker(QThread):
+    """Resolve a direct playable audio stream URL from yt-dlp for instant preview."""
+
+    stream_ready = pyqtSignal(object, str)  # TrackInfo, direct_stream_url
+    error_occurred = pyqtSignal(str)
+
+    def __init__(
+        self,
+        track: TrackInfo,
+        config: AppConfig,
+        parent: Optional[Any] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._track = track
+        self._config = config
+
+    def run(self) -> None:
+        collector = _YtdlpMessageCollector()
+        try:
+            import yt_dlp
+
+            ydl_opts: dict[str, Any] = {
+                "quiet": True,
+                "no_warnings": True,
+                "skip_download": True,
+                "noplaylist": True,
+                "format": "bestaudio[ext=m4a]/bestaudio/best",
+                "socket_timeout": 15,
+                "logger": collector,
+            }
+            _apply_js_runtimes(ydl_opts)
+            _apply_browser_cookies(ydl_opts, self._config)
+            apply_common_network_opts(ydl_opts, self._config)
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(self._track.source_url, download=False)
+            if not isinstance(info, dict):
+                self.error_occurred.emit(tr("err.not_found"))
+                return
+            stream_url = str(info.get("url") or "").strip()
+            if not stream_url.startswith(("http://", "https://")):
+                self.error_occurred.emit(tr("err.not_found"))
+                return
+            self.stream_ready.emit(self._track, stream_url)
+        except Exception as exc:
+            classified = classify_ytdlp_error([*collector.errors, *_iter_exception_messages(exc)], fallback=str(exc))
+            self.error_occurred.emit(classified.message)

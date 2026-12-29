@@ -40,6 +40,11 @@ def _append_runtime_and_cookie_args(cmd: list[str], config: AppConfig) -> None:
         cmd += ["--cookies", str(cookie_path)]
     elif (config.cookies_from_browser or "").strip():
         cmd += ["--cookies-from-browser", config.cookies_from_browser.strip().lower()]
+    if config.download_rate_limit_kbps > 0:
+        cmd += ["--limit-rate", f"{int(config.download_rate_limit_kbps)}K"]
+    proxy = (config.proxy_url or "").strip()
+    if proxy:
+        cmd += ["--proxy", proxy]
 
 
 def run_metadata_subprocess(
@@ -47,13 +52,14 @@ def run_metadata_subprocess(
     url: str,
     config: AppConfig,
     timeout: int = 60,
+    flat_playlist: bool = True,
 ) -> tuple[Optional[dict[str, Any]], list[str], list[str]]:
     """Run standalone yt-dlp binary to dump single/playlist JSON metadata."""
     cmd = [
         str(binary_path),
         "--dump-single-json",
         "--skip-download",
-        "--flat-playlist",
+        "--flat-playlist" if flat_playlist else "--no-playlist",
         "--ignore-errors",
         "--socket-timeout",
         "15",
@@ -169,6 +175,10 @@ def run_download_subprocess(
         "-o",
         str(temp_dir / "%(id)s.%(ext)s"),
     ]
+    if config.sponsorblock_enabled:
+        cats = (config.sponsorblock_categories or "music_offtopic,sponsor,intro,outro").strip()
+        cmd += ["--sponsorblock-remove", cats]
+
     if is_video:
         fmt = config.video_format
         cmd += ["--merge-output-format", fmt]
@@ -179,15 +189,19 @@ def run_download_subprocess(
         if config.embed_subtitles and fmt in ("mp4", "mkv"):
             cmd += ["--write-subs", "--embed-subs", "--sub-langs", config.subtitle_langs or "vi,en", "--sub-format", "srt/best"]
     else:
-        cmd += [
-            "-x",
-            "--audio-format",
-            config.audio_format,
-            "--audio-quality",
-            f"{config.bitrate_kbps}K",
-        ]
+        afmt = (config.audio_format or "mp3").lower()
+        cmd += ["-x", "--audio-format", afmt]
+        if afmt != "flac":
+            cmd += ["--audio-quality", f"{config.bitrate_kbps}K"]
         if config.embed_thumbnail:
             cmd.append("--write-thumbnail")
+            if afmt in ("m4a", "flac", "opus"):
+                cmd.append("--embed-thumbnail")
+        if afmt != "mp3" and config.write_metadata:
+            cmd.append("--embed-metadata")
+        if config.download_loudnorm_enabled:
+            target_lufs = max(-24.0, min(-8.0, float(config.loudness_target_lufs)))
+            cmd += ["--postprocessor-args", f"ExtractAudio:-af loudnorm=I={target_lufs:.1f}:TP=-1.5:LRA=11"]
 
     _append_runtime_and_cookie_args(cmd, config)
     cmd.append(track.source_url)

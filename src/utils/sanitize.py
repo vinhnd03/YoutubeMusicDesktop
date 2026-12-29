@@ -59,3 +59,46 @@ def build_safe_output_path(
     if candidate.parent != directory:
         raise ValueError("Resolved output path escapes the configured download directory.")
     return candidate
+
+
+def render_filename_stem(template: str, track: object) -> str:
+    """Safely render a filename stem from a yt-dlp-style template and TrackInfo-like object."""
+    title = str(getattr(track, "title", "") or "audio").strip()
+    artist = str(getattr(track, "artist", "") or "").strip()
+    video_id = str(getattr(track, "video_id", "") or "").strip()
+    playlist_title = str(getattr(track, "playlist_title", "") or "").strip()
+    raw_index = getattr(track, "playlist_index", None)
+    idx_int = int(raw_index) if isinstance(raw_index, (int, float)) and raw_index > 0 else 0
+
+    raw_tpl = (template or "").strip()
+    if not raw_tpl:
+        raw_tpl = "%(title)s - %(artist)s.%(ext)s"
+    # Strip trailing extension placeholder if present.
+    stem_tpl = re.sub(r"\.%\(ext\)s$", "", raw_tpl, flags=re.IGNORECASE).strip()
+
+    replacements = {
+        "title": title,
+        "artist": artist,
+        "uploader": artist,
+        "id": video_id,
+        "playlist_title": playlist_title,
+    }
+
+    rendered = stem_tpl
+    if idx_int > 0:
+        rendered = rendered.replace("%(playlist_index)02d", f"{idx_int:02d}")
+        rendered = rendered.replace("%(playlist_index)03d", f"{idx_int:03d}")
+        rendered = rendered.replace("%(playlist_index)d", str(idx_int))
+        rendered = rendered.replace("%(playlist_index)s", str(idx_int))
+    else:
+        rendered = re.sub(r"%\(playlist_index\)0?\d*[ds]\s*[-_–—]?\s*", "", rendered)
+
+    for key, value in replacements.items():
+        rendered = rendered.replace(f"%({key})s", value)
+
+    # Remove any leftover unknown placeholders and collapse dangling separators.
+    rendered = re.sub(r"%\([^)]+\)[a-zA-Z0-9]*", "", rendered)
+    rendered = re.sub(r"\s*-\s*$", "", rendered)
+    rendered = re.sub(r"^\s*-\s*", "", rendered)
+    rendered = _WHITESPACE_RE.sub(" ", rendered).strip()
+    return sanitize_filename(rendered or title or video_id or "audio")

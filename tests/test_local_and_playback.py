@@ -37,10 +37,11 @@ def test_scan_local_folder_depth_one_and_supported_extensions(tmp_path: Path) ->
 
     items = scan_local_folder(tmp_path)
     names = {item.file_name for item in items}
-    assert names == {mp3.name, mp4.name, webp.name}
+    assert names == {mp3.name, mp4.name, webp.name, ignored_wav.name}
 
     by_ext = {item.extension: item for item in items}
     assert by_ext[".mp3"].media_type == "audio"
+    assert by_ext[".wav"].media_type == "audio"
     assert by_ext[".mp4"].media_type == "video"
     assert by_ext[".webp"].media_type == "image"
     assert nested_mp3.name not in names

@@ -9,7 +9,7 @@
     a portable .zip archive with SHA-256 checksum.
 
 .PARAMETER Version
-    Release version label used in the zip filename (default: 1.0.2).
+    Release version label used in the zip filename (default: 1.0.4).
 
 .PARAMETER SkipTests
     Skip running pytest before building.
@@ -20,7 +20,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.0.2",
+    [string]$Version = "1.0.4",
     [switch]$SkipTests,
     [string]$AzureTrustedSigningMetadata = ""
 )

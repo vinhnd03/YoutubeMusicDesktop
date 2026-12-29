@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import logging
 import urllib.request
+from pathlib import Path
 from typing import Optional
 
-from PyQt6.QtCore import QRectF, QSize, Qt, QThread, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QEvent, QRectF, QSize, Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QDesktopServices, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
@@ -15,11 +16,12 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
-from src.core.downloader import estimate_audio_size_bytes
+from src.core.downloader import TrackDetailWorker, estimate_audio_size_bytes
 from src.core.models import AppConfig, TrackInfo
 from src.i18n import tr
 from src.ui.icons import get_icon, theme_icon_color
@@ -198,6 +200,7 @@ class MediaPreviewPanel(QWidget):
 
     download_requested = pyqtSignal(list, str, bool)  # tracks, mode, auto_play
     play_requested = pyqtSignal(str)  # video_id (for already-downloaded items)
+    stream_requested = pyqtSignal(object)  # TrackInfo (direct audio stream preview)
     retry_requested = pyqtSignal(str)  # last_url
     back_to_home_requested = pyqtSignal()
     cookie_guide_requested = pyqtSignal()
@@ -229,6 +232,25 @@ class MediaPreviewPanel(QWidget):
         self._single_status_badge: Optional[QLabel] = None
         self._shimmers: list[_ShimmerPlaceholder] = []
         self._spinner: Optional[LoadingSpinner] = None
+        self._detail_cache: dict[str, TrackInfo] = {}
+        self._selected_detail_id: str = ""
+        self._active_detail_id: str = ""
+        self._detail_worker: Optional[TrackDetailWorker] = None
+        self._detail_debounce_timer = QTimer(self)
+        self._detail_debounce_timer.setSingleShot(True)
+        self._detail_debounce_timer.setInterval(250)
+        self._detail_debounce_timer.timeout.connect(self._fetch_selected_track_detail)
+        self._pending_detail_track: Optional[TrackInfo] = None
+        self._app_data_dir: Optional[Path] = None
+        self._detail_title_lbl: Optional[QLabel] = None
+        self._detail_artist_lbl: Optional[QLabel] = None
+        self._detail_meta_lbl: Optional[QLabel] = None
+        self._detail_desc_lbl: Optional[QLabel] = None
+        self._detail_status_lbl: Optional[QLabel] = None
+        self._detail_stream_btn: Optional[QPushButton] = None
+        self._detail_dl_btn: Optional[QPushButton] = None
+        self._detail_open_btn: Optional[QPushButton] = None
+        self._is_search_results: bool = False
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -263,6 +285,9 @@ class MediaPreviewPanel(QWidget):
         self._config = config
         if self._state in ("single", "playlist") and self._tracks:
             self._rerender_current()
+
+    def set_app_data_dir(self, app_data_dir: Optional[Path]) -> None:
+        self._app_data_dir = Path(app_data_dir) if app_data_dir is not None else None
 
     def set_mode(self, mode: str) -> None:
         normalized = mode if mode in ("audio", "video") else "audio"
@@ -450,6 +475,8 @@ class MediaPreviewPanel(QWidget):
         if not self._tracks:
             self._render_empty()
             return
+        if self._last_url and all(t.video_id != self._selected_detail_id for t in self._tracks):
+            self._selected_detail_id = ""
         self._last_url = self._tracks[0].source_url
         if len(self._tracks) == 1:
             self._state = "single"
@@ -680,6 +707,12 @@ class MediaPreviewPanel(QWidget):
         open_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         open_btn.setIcon(get_icon("external_link", theme_icon_color(self._theme), 16))
         open_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(track.source_url)))
+        stream_btn = QPushButton(tr("preview.btn_stream"), hero)
+        stream_btn.setMinimumHeight(38)
+        stream_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        stream_btn.setIcon(get_icon("play", theme_icon_color(self._theme), 16))
+        stream_btn.clicked.connect(lambda _c=False, t=track: self.stream_requested.emit(t))
+        action_row.addWidget(stream_btn)
         action_row.addWidget(open_btn)
         action_row.addStretch()
 
@@ -734,6 +767,7 @@ class MediaPreviewPanel(QWidget):
             desc_lbl = QLabel(track.description, info_card)
             desc_lbl.setWordWrap(True)
             desc_lbl.setObjectName("previewDescription")
+            desc_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
             desc_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             info_layout.addSpacing(4)
             info_layout.addWidget(desc_lbl)
@@ -826,11 +860,14 @@ class MediaPreviewPanel(QWidget):
         hero_layout.addLayout(details, stretch=1)
         self._content_layout.addWidget(hero)
 
-        # Scrollable playlist item rows
-        list_card = QFrame(self._content_host)
+        # Master-Detail split below summary hero
+        splitter = QSplitter(Qt.Orientation.Horizontal, self._content_host)
+        splitter.setChildrenCollapsible(False)
+
+        list_card = QFrame(splitter)
         list_card.setObjectName("previewInfoCard")
         list_layout = QVBoxLayout(list_card)
-        list_layout.setContentsMargins(16, 14, 16, 14)
+        list_layout.setContentsMargins(14, 12, 14, 12)
         list_layout.setSpacing(6)
 
         header_row = QHBoxLayout()
@@ -849,8 +886,8 @@ class MediaPreviewPanel(QWidget):
             row = QFrame(list_card)
             row.setObjectName("previewPlaylistRow")
             row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(10, 8, 10, 8)
-            row_layout.setSpacing(10)
+            row_layout.setContentsMargins(8, 6, 8, 6)
+            row_layout.setSpacing(8)
 
             cb = QCheckBox(row)
             is_downloaded = track.video_id in self._downloaded_ids
@@ -860,14 +897,20 @@ class MediaPreviewPanel(QWidget):
 
             idx_lbl = QLabel(f"{idx:02d}", row)
             idx_lbl.setObjectName("mutedLabel")
-            idx_lbl.setFixedWidth(26)
+            idx_lbl.setFixedWidth(24)
 
             info_col = QVBoxLayout()
-            info_col.setSpacing(2)
+            info_col.setSpacing(1)
             t_lbl = ElidedLabel(track.title, row)
             t_lbl.setObjectName("previewPlaylistTitle")
+            t_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+            t_lbl.setProperty("detailTrack", track)
+            t_lbl.installEventFilter(self)
             sub_lbl = ElidedLabel(track.artist or "—", row)
             sub_lbl.setObjectName("mutedLabel")
+            sub_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+            sub_lbl.setProperty("detailTrack", track)
+            sub_lbl.installEventFilter(self)
             info_col.addWidget(t_lbl)
             info_col.addWidget(sub_lbl)
 
@@ -882,18 +925,20 @@ class MediaPreviewPanel(QWidget):
                 row,
             )
             dur_lbl.setObjectName("mutedLabel")
-            dur_lbl.setMinimumWidth(58)
+            dur_lbl.setMinimumWidth(52)
             dur_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
-            est = self._estimate_size_for_track(track)
-            size_lbl = QLabel(format_file_size(est) if est else "—", row)
-            size_lbl.setObjectName("mutedLabel")
-            size_lbl.setMinimumWidth(82)
-            size_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            info_btn = QPushButton(row)
+            info_btn.setObjectName("iconButton")
+            info_btn.setFixedSize(28, 28)
+            info_btn.setIcon(get_icon("info", theme_icon_color(self._theme), 15))
+            info_btn.setToolTip(tr("preview.item_inspect_tip"))
+            info_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            info_btn.clicked.connect(lambda _checked=False, tr=track: self._select_playlist_track(tr))
 
             one_btn = QPushButton(row)
             one_btn.setObjectName("iconButton")
-            one_btn.setFixedSize(30, 30)
+            one_btn.setFixedSize(28, 28)
             one_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             one_btn.clicked.connect(lambda _checked=False, tr=track: self._on_playlist_item_action(tr))
 
@@ -902,16 +947,75 @@ class MediaPreviewPanel(QWidget):
             row_layout.addLayout(info_col, stretch=1)
             row_layout.addWidget(status_badge)
             row_layout.addWidget(dur_lbl)
-            row_layout.addWidget(size_lbl)
+            row_layout.addWidget(info_btn)
             row_layout.addWidget(one_btn)
             list_layout.addWidget(row)
 
             self._playlist_row_refs[track.video_id] = (row, cb, t_lbl, status_badge, one_btn)
             self._apply_playlist_row_state(track, auto_uncheck=False)
 
+        # Right Detail Pane (instant flat display + lazy deep fetch)
+        detail_card = QFrame(splitter)
+        detail_card.setObjectName("previewInfoCard")
+        detail_card.setMinimumWidth(260)
+        detail_layout = QVBoxLayout(detail_card)
+        detail_layout.setContentsMargins(16, 14, 16, 14)
+        detail_layout.setSpacing(8)
+
+        detail_hdr = QLabel(tr("preview.detail_title"), detail_card)
+        detail_hdr.setObjectName("previewSectionTitle")
+        detail_layout.addWidget(detail_hdr)
+
+        self._detail_title_lbl = QLabel("", detail_card)
+        self._detail_title_lbl.setObjectName("previewSectionTitle")
+        self._detail_title_lbl.setWordWrap(True)
+        self._detail_artist_lbl = QLabel("", detail_card)
+        self._detail_artist_lbl.setObjectName("mutedLabel")
+        self._detail_artist_lbl.setWordWrap(True)
+        self._detail_meta_lbl = QLabel("", detail_card)
+        self._detail_meta_lbl.setObjectName("previewMetaSummary")
+        self._detail_meta_lbl.setWordWrap(True)
+        self._detail_status_lbl = QLabel("", detail_card)
+        self._detail_status_lbl.setObjectName("mutedLabel")
+        self._detail_desc_lbl = QLabel("", detail_card)
+        self._detail_desc_lbl.setObjectName("previewDescription")
+        self._detail_desc_lbl.setWordWrap(True)
+        self._detail_desc_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        d_actions = QHBoxLayout()
+        d_actions.setSpacing(8)
+        self._detail_stream_btn = QPushButton(tr("preview.btn_stream"), detail_card)
+        self._detail_stream_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._detail_stream_btn.setIcon(get_icon("play", theme_icon_color(self._theme), 14))
+        self._detail_dl_btn = QPushButton(tr("preview.btn_dl_one"), detail_card)
+        self._detail_dl_btn.setObjectName("primaryButton")
+        self._detail_dl_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._detail_open_btn = QPushButton(tr("preview.btn_open_youtube"), detail_card)
+        self._detail_open_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        d_actions.addWidget(self._detail_stream_btn)
+        d_actions.addWidget(self._detail_dl_btn)
+        d_actions.addWidget(self._detail_open_btn)
+        d_actions.addStretch()
+
+        detail_layout.addWidget(self._detail_title_lbl)
+        detail_layout.addWidget(self._detail_artist_lbl)
+        detail_layout.addWidget(self._detail_meta_lbl)
+        detail_layout.addLayout(d_actions)
+        detail_layout.addWidget(self._detail_status_lbl)
+        detail_layout.addWidget(self._detail_desc_lbl)
+        detail_layout.addStretch()
+
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+
         self._refresh_playlist_hero_state()
-        self._content_layout.addWidget(list_card)
+        self._content_layout.addWidget(splitter)
         self._content_layout.addStretch()
+
+        if tracks:
+            initial = next((t for t in tracks if t.video_id == self._selected_detail_id), tracks[0])
+            resolved_initial = self._detail_cache.get(initial.video_id, initial)
+            self._select_playlist_track(initial, trigger_fetch=not bool(resolved_initial.description))
 
     def _apply_playlist_row_state(self, track: TrackInfo, auto_uncheck: bool = False) -> None:
         refs = self._playlist_row_refs.get(track.video_id)
@@ -1090,6 +1194,129 @@ class MediaPreviewPanel(QWidget):
             self._spinner.stop()
             self._spinner = None
 
+    def _select_playlist_track(self, track: TrackInfo, trigger_fetch: bool = True) -> None:
+        self._selected_detail_id = track.video_id
+        resolved = self._detail_cache.get(track.video_id, track)
+        should_fetch = (
+            trigger_fetch
+            and not resolved.description
+            and track.video_id not in self._detail_cache
+            and self._config is not None
+        )
+        self._render_detail_pane(resolved, loading=should_fetch)
+        if resolved.thumbnail_url:
+            self._load_thumbnail(resolved.thumbnail_url)
+        if should_fetch:
+            self._pending_detail_track = track
+            self._detail_debounce_timer.start()
+
+    def _render_detail_pane(self, track: TrackInfo, loading: bool = False) -> None:
+        if self._detail_title_lbl is None:
+            return
+        self._detail_title_lbl.setText(track.title)
+        if self._detail_artist_lbl is not None:
+            self._detail_artist_lbl.setText(track.artist or tr("preview.unknown_channel"))
+        if self._detail_meta_lbl is not None:
+            parts = [f"ID: {track.video_id}"]
+            if track.duration_sec > 0:
+                parts.append(format_duration_ms(track.duration_sec * 1000))
+            est = self._estimate_size_for_track(track)
+            if est:
+                parts.append(format_file_size(est))
+            if track.view_count is not None:
+                parts.append(f"{track.view_count:,} views")
+            if track.upload_date and len(track.upload_date) == 8:
+                d = track.upload_date
+                parts.append(f"{d[0:4]}-{d[4:6]}-{d[6:8]}")
+            self._detail_meta_lbl.setText("  ·  ".join(parts))
+        if self._detail_status_lbl is not None:
+            self._detail_status_lbl.setText(tr("preview.detail_loading") if loading else "")
+            self._detail_status_lbl.setVisible(loading)
+        if self._detail_desc_lbl is not None:
+            if loading and not track.description:
+                self._detail_desc_lbl.clear()
+                self._detail_desc_lbl.hide()
+            else:
+                self._detail_desc_lbl.setText(track.description or tr("preview.no_description"))
+                self._detail_desc_lbl.show()
+        if self._detail_stream_btn is not None:
+            try:
+                self._detail_stream_btn.clicked.disconnect()
+            except TypeError:
+                pass
+            self._detail_stream_btn.clicked.connect(lambda _c=False, t=track: self.stream_requested.emit(t))
+        if self._detail_dl_btn is not None:
+            try:
+                self._detail_dl_btn.clicked.disconnect()
+            except TypeError:
+                pass
+            self._detail_dl_btn.clicked.connect(lambda _c=False, t=track: self._on_playlist_item_action(t))
+        if self._detail_open_btn is not None:
+            try:
+                self._detail_open_btn.clicked.disconnect()
+            except TypeError:
+                pass
+            self._detail_open_btn.clicked.connect(lambda _c=False, u=track.source_url: QDesktopServices.openUrl(QUrl(u)))
+
+    def _fetch_selected_track_detail(self) -> None:
+        track = self._pending_detail_track
+        if track is None or self._config is None:
+            return
+        if self._detail_worker is not None and self._detail_worker.isRunning():
+            return
+        self._active_detail_id = track.video_id
+        self._detail_worker = TrackDetailWorker(
+            track,
+            self._config,
+            app_data_dir=self._app_data_dir,
+            parent=self,
+        )
+        self._detail_worker.detail_ready.connect(self._on_detail_ready)
+        self._detail_worker.detail_failed.connect(self._on_detail_failed)
+        self._detail_worker.finished.connect(self._cleanup_detail_worker)
+        self._detail_worker.start()
+
+    def _on_detail_ready(self, video_id: str, enriched: TrackInfo) -> None:
+        self._detail_cache[video_id] = enriched
+        for i, t in enumerate(self._tracks):
+            if t.video_id == video_id:
+                self._tracks[i] = enriched
+                break
+        if video_id == self._selected_detail_id:
+            self._render_detail_pane(enriched, loading=False)
+
+    def _on_detail_failed(self, video_id: str, message: str) -> None:
+        if video_id == self._selected_detail_id:
+            if self._detail_status_lbl is not None:
+                self._detail_status_lbl.setText(message)
+                self._detail_status_lbl.show()
+            if self._detail_desc_lbl is not None and not self._detail_desc_lbl.text():
+                self._detail_desc_lbl.setText(tr("preview.no_description"))
+                self._detail_desc_lbl.show()
+
+    def _cleanup_detail_worker(self) -> None:
+        finished_id = self._active_detail_id
+        self._active_detail_id = ""
+        if self._detail_worker is not None:
+            self._detail_worker.deleteLater()
+            self._detail_worker = None
+        pending = self._pending_detail_track
+        if (
+            pending is not None
+            and pending.video_id != finished_id
+            and pending.video_id == self._selected_detail_id
+            and pending.video_id not in self._detail_cache
+        ):
+            self._detail_debounce_timer.start()
+
+    def eventFilter(self, obj, event):  # type: ignore[override]
+        if event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+            track = obj.property("detailTrack")
+            if isinstance(track, TrackInfo):
+                self._select_playlist_track(track)
+                return True
+        return super().eventFilter(obj, event)
+
     def _clear_content(self) -> None:
         self._active_thumb_label = None
         self._playlist_row_refs = {}
@@ -1097,6 +1324,14 @@ class MediaPreviewPanel(QWidget):
         self._playlist_dl_all_btn = None
         self._playlist_dl_sel_btn = None
         self._single_status_badge = None
+        self._detail_title_lbl = None
+        self._detail_artist_lbl = None
+        self._detail_meta_lbl = None
+        self._detail_desc_lbl = None
+        self._detail_status_lbl = None
+        self._detail_stream_btn = None
+        self._detail_dl_btn = None
+        self._detail_open_btn = None
         while self._content_layout.count():
             item = self._content_layout.takeAt(0)
             widget = item.widget()
@@ -1106,5 +1341,9 @@ class MediaPreviewPanel(QWidget):
                 widget.deleteLater()
 
     def cleanup(self) -> None:
+        self._detail_debounce_timer.stop()
+        if self._detail_worker is not None and self._detail_worker.isRunning():
+            self._detail_worker.wait(800)
+        self._detail_worker = None
         self._stop_animations()
         self._cancel_thumb_worker()

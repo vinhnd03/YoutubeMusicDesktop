@@ -56,14 +56,15 @@ def test_app_config_auto_play_after_download_defaults_false_and_settings_tabs(qt
 
     dialog = SettingsDialog(loaded)
     qtbot.addWidget(dialog)
-    assert dialog.tabs.count() == 3
+    assert dialog.tabs.count() == 4
     assert dialog.tabs.tabText(0) == "General"
     assert dialog.tabs.tabText(1) == "Music && Video"
-    assert dialog.tabs.tabText(2) == "Playback && Audio"
+    assert dialog.tabs.tabText(2) == "Network && Account"
+    assert dialog.tabs.tabText(3) == "System && Maintenance"
 
-    # Combined Music & Video tab holds two QGroupBox sections
+    # Combined Music & Video tab holds Audio, Naming/Playlist/SponsorBlock, and Video groups
     groups = dialog.tabs.widget(1).findChildren(QGroupBox)
-    assert len(groups) == 2
+    assert len(groups) == 3
 
     lang_idx = dialog.language_combo.findData("vi")
     dialog.language_combo.setCurrentIndex(lang_idx)

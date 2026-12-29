@@ -1,5 +1,5 @@
 ========================================================
-  YouTube Music Desktop v1.0.2 (Windows 64-bit Portable)
+  YouTube Music Desktop v1.0.4 (Windows 64-bit Portable)
   (Vietnamese version: HUONG_DAN.txt)
 ========================================================
 
@@ -16,7 +16,7 @@
   (No need to install Python, FFmpeg, Node.js, or Deno — all
    required components are bundled inside.)
 
-2. HIGHLIGHTS (v1.0.2)
+2. HIGHLIGHTS (v1.0.4)
 --------------------------------------------------------
 - Default language: English (switch to Tiếng Việt anytime in Settings).
 - Default quality: Best (MP3 320 kbps & Video Best available).
@@ -24,7 +24,9 @@
 - Global Media Hotkeys (Play/Pause/Next/Prev/Stop) working while gaming
   or using other apps (configurable in Settings).
 - Automatically saves last track & playback position on exit (resumes paused).
-- In-app video playback (double-click fullscreen, external player fallback).
+- In-app video playback with balanced widescreen layout (13:7), double-click fullscreen, Fullscreen button, and external player fallback.
+- Automatically loads track descriptions & full metadata for single videos, playlists, and search results (click any track title in a playlist to inspect details).
+- One-click YouTube sign-in & cookie export (strictly keeps ONLY essential YouTube/Google auth cookies, filters tracking/expired/unrelated cookies) with a beginner guide.
 - Synchronized Lyrics (sidecar .lrc/.vtt/.srt, YouTube subtitles, LRCLIB API).
 - Custom Sleep Timer supporting any integer duration (1–720 minutes).
 - Built-in Song Metadata Editor (Title, Artist, Album, Year, Genre, Cover art).
@@ -41,26 +43,66 @@ launch. If you trust the source and verified the SHA-256 checksum:
 Note: Self-signed certificates only eliminate prompts on PCs that manually
 trust that root cert. See docs\CODE_SIGNING.md in the repository for details.
 
-4. WHERE IS YOUR PERSONAL DATA STORED?
+4. BEGINNER GUIDE: HOW TO GET YOUTUBE COOKIES
+--------------------------------------------------------
+You ONLY need cookies when YouTube asks to verify you're not a bot,
+returns HTTP 429, or for private / members-only videos.
+
+* Method 1 (Recommended for beginners — no extension required):
+  1) Open Settings -> Network & Account -> YouTube Account & Cookies.
+  2) Click "Sign in & Export Cookie". A separate browser window opens
+     without touching your main browser profile.
+  3) Sign in to YouTube (a secondary Google account is recommended for
+     heavy downloading).
+  4) The app automatically keeps ONLY essential YouTube/Google auth
+     cookies (removes tracking, expired, and unrelated site cookies),
+     saves cookies.txt, and closes the browser window.
+  5) If auto-save does not trigger after signing in, click "Save Now" in
+     Settings. Finally click "Save" at the bottom-right.
+
+* Method 2 (Manual — Firefox or if no Chromium browser is installed):
+  1) Open your browser and sign in to https://www.youtube.com.
+  2) Install a trusted open-source extension: "Get cookies.txt LOCALLY".
+  3) While on youtube.com, export ONLY youtube.com cookies (do NOT export
+     all sites!) in Netscape format (cookies.txt).
+  4) Save cookies.txt in a permanent folder, then select it in:
+     Settings -> Network & Account -> Cookies file (cookies.txt) -> Save.
+
+* Security & minimal-cookie tips:
+  - Never share cookies.txt with anyone — it contains your login session.
+  - Never import cookies from banking, email, or unrelated websites.
+  - For manual files, the app runs a read-only check and warns you if it
+    detects extra or non-YouTube cookies.
+  - When cookies expire or YouTube blocks again, click "Refresh Cookie".
+  - To wipe everything cleanly, click "Log out & Delete".
+
+5. WHERE IS YOUR PERSONAL DATA STORED?
 --------------------------------------------------------
 The app runs in Portable mode next to YTMusicDesktop.exe:
-  - config.json    (application settings)
-  - app.db         (history, playlists, resume positions, loudness cache)
-  - bin\yt-dlp.exe (user-updated standalone yt-dlp binary, if updated)
-  - lyrics_cache\  (cached lyrics files)
-  - downloads\     (default folder for downloaded music/videos)
-  - logs\app.log   (error log for troubleshooting)
+  - config.json      (application settings)
+  - app.db           (history, playlists, resume positions, loudness cache)
+  - cookies.txt      (minimal YouTube cookies, only created if signed in)
+  - yt_auth_profile\ (isolated sign-in browser profile, removed on Logout)
+  - bin\yt-dlp.exe   (user-updated standalone yt-dlp binary, if updated)
+  - lyrics_cache\    (cached lyrics files)
+  - downloads\       (default folder for downloaded music/videos)
+  - logs\app.log     (error log for troubleshooting)
 
-5. TROUBLESHOOTING
+6. TROUBLESHOOTING
 --------------------------------------------------------
 - Missing/blocked cookie errors, "Confirm you're not a bot", or HTTP 429:
-  Click "How to fix cookies" directly on the error card or the "?" button
-  beside Cookies file in Settings for step-by-step instructions to export a
-  Netscape cookies.txt file.
+  Click "Cookie setup guide" directly on the error card, or open
+  Settings -> Network & Account -> "Cookie Guide" (or the "?" button
+  beside Cookies file) to follow Section 4.
 
 - Downloads stop working after YouTube changes:
-  Open Settings -> General -> yt-dlp Engine -> "Check & Update yt-dlp".
+  Open Settings -> System & Maintenance -> "Check & Update yt-dlp".
   The app downloads the official binary and verifies its SHA-256 checksum.
+
+- Track description not showing in a playlist:
+  When a playlist URL loads, the app automatically fetches full details
+  for the selected track. Click any track title or its (i) button to view
+  its description.
 
 - App fails to open / reporting a bug:
   Check logs\app.log inside the application folder.

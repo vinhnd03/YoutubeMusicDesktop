@@ -28,6 +28,8 @@ class QueueManager(QObject):
     task_status_message = pyqtSignal(str, str)  # video_id, message
     history_updated = pyqtSignal()
     error_occurred = pyqtSignal(str)
+    batch_completed = pyqtSignal(int, int)  # succeeded_count, failed_count
+    playlist_download_completed = pyqtSignal(str, str, list)  # playlist_id, playlist_title, list[file_paths]
 
     def __init__(
         self,
@@ -58,6 +60,9 @@ class QueueManager(QObject):
         self._cancelled_ids: set[str] = set()
         self._orphan_workers: list[YtDlpWorker] = []
         self._is_shutting_down = False
+        self._batch_ok = 0
+        self._batch_fail = 0
+        self._playlist_files: dict[str, tuple[str, list[str]]] = {}
 
     def _default_worker_factory(
         self,
@@ -149,7 +154,7 @@ class QueueManager(QObject):
         )
         self._upsert_task(task)
         if auto_play:
-            self.repo.record_play(track.video_id)
+            self.repo.record_play(track.video_id, media_type=track.media_type)
             self.history_updated.emit()
             self.track_ready_to_play.emit(track, str(path))
 
@@ -435,11 +440,21 @@ class QueueManager(QObject):
         else:
             should_play = False
 
+        self._batch_ok += 1
+        if result.media_type == "audio" and result.track.playlist_id:
+            pl_id = result.track.playlist_id
+            pl_title, paths = self._playlist_files.get(pl_id, (result.track.playlist_title or pl_id, []))
+            if result.track.playlist_title:
+                pl_title = result.track.playlist_title
+            if str(final_path) not in paths:
+                paths.append(str(final_path))
+            self._playlist_files[pl_id] = (pl_title, paths)
+
         self.history_updated.emit()
         self._emit_queue()
 
         if should_play and not self._is_shutting_down:
-            self.repo.record_play(vid)
+            self.repo.record_play(vid, media_type=result.media_type)
             self.history_updated.emit()
             self.track_ready_to_play.emit(result.track, str(final_path))
 
@@ -448,11 +463,13 @@ class QueueManager(QObject):
             self._on_worker_cancelled(video_id)
             return
         task = self._tasks.get(video_id)
+        mtype = task.track.media_type if task is not None else None
         if task is not None:
             task.status = DownloadStatus.FAILED
             task.error_message = message
             task.speed_bps = 0.0
-        self.repo.mark_status(video_id, "failed", message)
+        self._batch_fail += 1
+        self.repo.mark_status(video_id, "failed", message, media_type=mtype)
         self.error_occurred.emit(f"Tải thất bại ({video_id}): {message}")
         self._emit_queue()
 
@@ -469,6 +486,18 @@ class QueueManager(QObject):
             self._cancelled_ids.discard(video_id)
         worker.deleteLater()
         self._pump()
+        if not self._active_workers and not self._pending and not self._is_shutting_down:
+            if self._batch_ok > 0 or self._batch_fail > 0:
+                ok, fail = self._batch_ok, self._batch_fail
+                self._batch_ok = 0
+                self._batch_fail = 0
+                self.batch_completed.emit(ok, fail)
+            if self._playlist_files:
+                flushed = list(self._playlist_files.items())
+                self._playlist_files.clear()
+                for pl_id, (pl_title, paths) in flushed:
+                    if paths:
+                        self.playlist_download_completed.emit(pl_id, pl_title, paths)
 
     def _emit_queue(self) -> None:
         self.queue_changed.emit(self.tasks)

@@ -163,3 +163,13 @@ def get_lyrics_cache_dir(app_data_dir: Path) -> Path:
     cache_dir.mkdir(parents=True, exist_ok=True)
     return cache_dir
 
+
+def get_yt_auth_profile_dir(app_data_dir: Path) -> Path:
+    """Return dedicated Chromium user-data-dir used for 1-click YouTube cookie export."""
+    return Path(app_data_dir) / "yt_auth_profile"
+
+
+def get_cookies_txt_path(app_data_dir: Path) -> Path:
+    """Return default writable path for exported Netscape cookies.txt."""
+    return Path(app_data_dir) / "cookies.txt"
+

@@ -1,5 +1,5 @@
 ========================================================
-  YouTube Music Desktop v1.0.2 (Windows 64-bit Portable)
+  YouTube Music Desktop v1.0.4 (Windows 64-bit Portable)
   (English version: GUIDE_EN.txt)
 ========================================================
 
@@ -16,7 +16,7 @@
   (Không cần cài Python, FFmpeg, Node.js hay Deno — mọi thành phần
    đã được đóng gói sẵn bên trong.)
 
-2. TÍNH NĂNG NỔI BẬT (v1.0.2)
+2. TÍNH NĂNG NỔI BẬT (v1.0.4)
 --------------------------------------------------------
 - Ngôn ngữ mặc định: English (đổi sang Tiếng Việt trong Cài đặt).
 - Chất lượng tải mặc định tốt nhất: MP3 320 kbps & Video Best.
@@ -24,7 +24,9 @@
 - Phím tắt Media toàn cục (Play/Pause/Next/Prev/Stop) hoạt động cả khi
   bạn đang chơi game hay làm việc ở cửa sổ khác (tùy chọn trong Cài đặt).
 - Tự động lưu bài & thời gian đang nghe khi tắt app (mở lại ở chế độ Tạm dừng).
-- Phát video trực tiếp ngay trong app (double-click toàn màn hình, có nút mở ngoài).
+- Phát video trực tiếp ngay trong app với bố cục widescreen cân đối (13:7), double-click toàn màn hình, có nút Toàn màn hình & mở ngoài.
+- Tự động tải mô tả (description) & thông tin chi tiết khi nhập link đơn, playlist hoặc từ khóa tìm kiếm (nhấp vào tiêu đề bài hát trong playlist để xem chi tiết).
+- Đăng nhập & xuất cookie YouTube 1 chạm (tự động lọc CHỈ giữ cookie cần thiết, bỏ cookie theo dõi/hết hạn/website thừa) kèm hướng dẫn cho người mới.
 - Lời bài hát (Lyrics) chạy theo nhạc (file cục bộ / phụ đề YouTube / LRCLIB).
 - Hẹn giờ tắt nhập số phút tùy chỉnh (1–720 phút).
 - Chỉnh sửa thông tin bài hát (Title, Artist, Album, Year, Genre, Cover art).
@@ -42,26 +44,64 @@ mã băm SHA-256:
 Lưu ý: Chứng chỉ self-signed chỉ có tác dụng trên máy đã tự cài cert; xem
 docs\CODE_SIGNING.md nếu bạn muốn tự ký số cho bản phát hành riêng.
 
-4. DỮ LIỆU CÁ NHÂN ĐƯỢC LƯU Ở ĐÂU?
+4. HƯỚNG DẪN LẤY COOKIE YOUTUBE (CHO NGƯỜI MỚI BẮT ĐẦU)
+--------------------------------------------------------
+Bạn CHỈ cần cookie khi YouTube báo "Confirm you're not a bot",
+giới hạn HTTP 429, hoặc khi tải video riêng tư / hội viên.
+
+* Cách 1 (Khuyên dùng - đơn giản nhất, không cần cài tiện ích):
+  1) Mở Cài đặt -> Mạng & Tài khoản -> Tài khoản YouTube & Cookies.
+  2) Bấm "Đăng nhập & Lấy Cookie". App sẽ mở một cửa sổ trình duyệt
+     riêng (không ảnh hưởng trình duyệt chính của bạn).
+  3) Đăng nhập YouTube (nên dùng tài khoản Google phụ nếu tải nhiều).
+  4) App sẽ tự động CHỈ giữ lại các cookie YouTube/Google xác thực
+     cần thiết (tự loại bỏ cookie theo dõi, hết hạn và website thừa),
+     lưu vào cookies.txt và đóng cửa sổ trình duyệt.
+  5) Nếu đăng nhập xong mà app chưa tự lưu, bấm "Lưu ngay" trong Cài đặt.
+     Cuối cùng bấm "Lưu cài đặt" ở góc dưới phải.
+
+* Cách 2 (Thủ công - khi dùng Firefox hoặc không có Chrome/Edge/Brave):
+  1) Mở trình duyệt và đăng nhập https://www.youtube.com.
+  2) Cài tiện ích mã nguồn mở "Get cookies.txt LOCALLY".
+  3) Đứng ngay tại trang youtube.com, CHỈ xuất cookie của youtube.com
+     (KHÔNG xuất toàn bộ tất cả website!) theo định dạng Netscape.
+  4) Lưu file cookies.txt ở thư mục cố định, rồi chọn tại:
+     Cài đặt -> Mạng & Tài khoản -> File cookie (cookies.txt) -> Lưu.
+
+* Lưu ý an toàn & hạn chế cookie thừa:
+  - Không chia sẻ file cookies.txt cho bất kỳ ai vì chứa phiên đăng nhập.
+  - Không dùng chung cookie của ngân hàng, email hoặc website khác.
+  - Khi chọn file thủ công, app sẽ tự kiểm tra (chỉ đọc) và cảnh báo
+    nếu file chứa cookie thừa hoặc domain không liên quan đến YouTube.
+  - Khi cookie hết hạn hoặc bị chặn lại, bấm "Làm mới Cookie".
+  - Muốn xóa sạch cookie & hồ sơ đăng nhập, bấm "Đăng xuất & Xóa".
+
+5. DỮ LIỆU CÁ NHÂN ĐƯỢC LƯU Ở ĐÂU?
 --------------------------------------------------------
 Ứng dụng chạy ở chế độ Portable, tự tạo các mục sau cạnh file .exe:
   - config.json    (cài đặt ứng dụng)
   - app.db         (lịch sử tải, playlist, vị trí phát & cache âm lượng)
+  - cookies.txt    (cookie YouTube tối giản, chỉ tạo khi bạn đăng nhập)
+  - yt_auth_profile\ (hồ sơ trình duyệt đăng nhập riêng, xóa khi Đăng xuất)
   - bin\yt-dlp.exe (bản yt-dlp cập nhật rời nếu bạn bấm Cập nhật)
   - lyrics_cache\  (bộ nhớ đệm lời bài hát)
   - downloads\     (thư mục nhạc/video tải về mặc định)
   - logs\app.log   (nhật ký lỗi để kiểm tra khi có sự cố)
 
-5. KHẮC PHỤC LỖI THƯỜNG GẶP
+6. KHẮC PHỤC LỖI THƯỜNG GẶP
 --------------------------------------------------------
 - Lỗi thiếu/bị chặn cookie, "Confirm you're not a bot" hoặc HTTP 429:
-  Nhấn nút "Hướng dẫn sửa lỗi cookie" ngay trên màn hình báo lỗi hoặc
-  nút "?" cạnh mục Cookies file trong Cài đặt để xem hướng dẫn xuất
-  file cookies.txt (định dạng Netscape).
+  Nhấn nút "Hướng dẫn lấy cookie" ngay trên màn hình báo lỗi hoặc trong
+  Cài đặt -> Mạng & Tài khoản -> Tài khoản YouTube & Cookies (hoặc nút "?"
+  cạnh mục File cookie) để làm theo hướng dẫn ở mục 4.
 
 - Lỗi tải YouTube sau một thời gian dài sử dụng:
-  Vào Cài đặt -> Chung -> Lõi yt-dlp -> "Kiểm tra & Cập nhật yt-dlp".
+  Vào Cài đặt -> Hệ thống & Bảo trì -> "Kiểm tra & Cập nhật yt-dlp".
   App sẽ tự tải bản yt-dlp.exe chính thức và kiểm tra SHA-256.
+
+- Không thấy mô tả (description) của video trong playlist:
+  Khi mở URL playlist, app tự động tải chi tiết cho bài đang chọn.
+  Bạn có thể nhấp trực tiếp vào tên bài hát hoặc nút (i) để xem mô tả.
 
 - Lỗi không mở được / cần báo lỗi:
   Kiểm tra file logs\app.log trong thư mục ứng dụng.
