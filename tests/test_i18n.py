@@ -30,16 +30,16 @@ def test_i18n_catalogs_have_full_key_and_placeholder_parity() -> None:
 
 def test_i18n_fallback_and_switching() -> None:
     try:
-        assert set_language("en") == "en"
-        assert get_language() == "en"
-        assert tr("settings.tab_general") == "General"
-
-        assert set_language("jp") == "vi"
+        assert set_language("vi") == "vi"
         assert get_language() == "vi"
         assert tr("settings.tab_general") == "Chung"
+
+        assert set_language("jp") == "en"
+        assert get_language() == "en"
+        assert tr("settings.tab_general") == "General"
         assert tr("nonexistent.key") == "nonexistent.key"
     finally:
-        set_language("vi")
+        set_language("en")
 
 
 def test_mainwindow_live_retranslate_vi_and_en(qtbot, tmp_path: Path) -> None:

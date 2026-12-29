@@ -31,6 +31,11 @@ cookies.txt
 .env
 .env.*
 !.env.example
+*.pfx
+*.p12
+*.key
+*.cer
+certs/
 
 # Build, packaging & release artifacts
 build/

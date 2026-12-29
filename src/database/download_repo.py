@@ -274,3 +274,24 @@ class DownloadRepository:
                 )
                 deleted += int(cursor.rowcount)
         return deleted
+
+    def update_metadata(self, video_id: str, title: str, artist: str) -> Optional[DownloadRecord]:
+        """Update editable title/artist fields for a downloaded track record."""
+        cleaned_title = title.strip()
+        if not video_id or not cleaned_title:
+            return None
+        now = _utc_now_iso()
+        with self._session(write=True) as conn:
+            conn.execute(
+                """
+                UPDATE downloads
+                SET title = ?, artist = ?, updated_at = ?
+                WHERE video_id = ?;
+                """,
+                (cleaned_title, artist.strip(), now, video_id),
+            )
+            row = conn.execute(
+                "SELECT * FROM downloads WHERE video_id = ? LIMIT 1;",
+                (video_id,),
+            ).fetchone()
+        return _row_to_record(row) if row is not None else None

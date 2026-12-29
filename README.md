@@ -92,14 +92,14 @@ The app runs in **portable mode** and automatically generates `config.json`, `ap
 |---|---|---|
 | `download_mode` | Default download mode (`audio` / `video`) | `"audio"` |
 | `download_dir` | Default audio output directory | `"downloads"` |
-| `bitrate_kbps` | MP3 bitrate (`128`, `192`, `256`, `320`) | `192` |
+| `bitrate_kbps` | MP3 bitrate (`128`, `192`, `256`, `320`) | `320` |
 | `video_format` | Video container (`mp4`, `mkv`, `webm`) | `"mp4"` |
-| `video_quality` | Video resolution (`best`, `2160`..`360`) | `"1080"` |
+| `video_quality` | Video resolution (`best`, `2160`..`360`) | `"best"` |
 | `embed_subtitles` | Embed subtitles into video downloads | `false` |
 | `subtitle_langs` | Comma-separated subtitle languages | `"vi,en"` |
 | `filename_template` | Output filename template | `"%(title)s - %(artist)s.%(ext)s"` |
 | `theme` | UI theme (`dark` / `light`) | `"dark"` |
-| `language` | UI language (`vi` / `en`) | `"vi"` |
+| `language` | UI language (`vi` / `en`) | `"en"` |
 | `max_concurrent_downloads` | Parallel download slots (`1`–`3`) | `1` |
 | `cookies_file` | Path to Netscape `cookies.txt` | `""` |
 | `ffmpeg_custom_path` | Custom FFmpeg executable or folder | `""` |
@@ -128,7 +128,7 @@ Available flags: `-Clean`, `-ResetData`, `-SkipTests`, `-Launch`.
 Builds an isolated bundle with no personal data, copies `HUONG_DAN.txt`, `GUIDE_EN.txt`, `LICENSE`, and `THIRD_PARTY_NOTICES.md`, and creates a `.zip` archive plus `.sha256` checksum:
 
 ```powershell
-.\release.ps1 -Version 1.0.1
+.\release.ps1 -Version 1.0.2
 ```
 
 ## Troubleshooting

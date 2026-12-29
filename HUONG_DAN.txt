@@ -1,5 +1,5 @@
 ========================================================
-  YouTube Music Desktop (Windows 64-bit - Portable)
+  YouTube Music Desktop v1.0.2 (Windows 64-bit Portable)
   (English version: GUIDE_EN.txt)
 ========================================================
 
@@ -8,7 +8,7 @@
 - Giải nén TOÀN BỘ thư mục "YTMusicDesktop" ra nơi có quyền ghi
   (ví dụ: D:\Apps\YTMusicDesktop hoặc Desktop\YTMusicDesktop).
 - KHÔNG đặt trong C:\Program Files\ (ứng dụng cần quyền ghi để lưu
-  cấu hình, lịch sử và file tải về cạnh file .exe).
+  cấu hình, lịch sử, lời bài hát cache và file tải về cạnh file .exe).
 - KHÔNG chỉ copy riêng file YTMusicDesktop.exe — phải giữ nguyên
   thư mục "_internal" đi kèm.
 - Mở "YTMusicDesktop.exe" để sử dụng.
@@ -16,43 +16,52 @@
   (Không cần cài Python, FFmpeg, Node.js hay Deno — mọi thành phần
    đã được đóng gói sẵn bên trong.)
 
-2. TỔNG QUAN TÍNH NĂNG NHANH
+2. TÍNH NĂNG NỔI BẬT (v1.0.2)
 --------------------------------------------------------
-- Dán link video hoặc playlist YouTube để xem trước và tải
-  Nhạc (MP3) hoặc Video (MP4 / MKV / WEBM, tùy chọn phụ đề).
-- Bộ nhớ đệm thông minh (Smart Caching) phát ngay bài đã tải.
-- Hàng đợi & tải trước (Prefetch) hỗ trợ tạm dừng/hủy/thử lại và chọn hàng loạt.
-- Duyệt Media trên máy & quản lý Playlist âm thanh (.mp3, .wav, .flac, .m4a, .ogg, .aac).
-- Chuyển đổi Ngôn ngữ (Tiếng Việt / English) và Giao diện (Tối / Sáng) trong Cài đặt.
+- Ngôn ngữ mặc định: English (đổi sang Tiếng Việt trong Cài đặt).
+- Chất lượng tải mặc định tốt nhất: MP3 320 kbps & Video Best.
+- Mini Player nổi (always-on-top) + thu gọn xuống Khay hệ thống (System Tray).
+- Phím tắt Media toàn cục (Play/Pause/Next/Prev/Stop) hoạt động cả khi
+  bạn đang chơi game hay làm việc ở cửa sổ khác (tùy chọn trong Cài đặt).
+- Tự động lưu bài & thời gian đang nghe khi tắt app (mở lại ở chế độ Tạm dừng).
+- Phát video trực tiếp ngay trong app (double-click toàn màn hình, có nút mở ngoài).
+- Lời bài hát (Lyrics) chạy theo nhạc (file cục bộ / phụ đề YouTube / LRCLIB).
+- Hẹn giờ tắt nhập số phút tùy chỉnh (1–720 phút).
+- Chỉnh sửa thông tin bài hát (Title, Artist, Album, Year, Genre, Cover art).
+- Tự động phát hiện link YouTube vừa copy trong Clipboard.
+- Equalizer 5 băng tần & Chuẩn hóa âm lượng (EBU R128).
+- Nút "Kiểm tra & Cập nhật yt-dlp" ngay trong Cài đặt (không cần build lại app).
 
 3. CẢNH BÁO WINDOWS SMARTSCREEN
 --------------------------------------------------------
-Do file .exe chưa có chữ ký số (code signing), lần đầu mở Windows
-có thể hiện "Windows protected your PC". Nếu bạn tin tưởng nguồn tải:
+Do bản phát hành cộng đồng chưa được ký số bằng chứng chỉ CA thương mại
+(OV/EV hoặc Azure Trusted Signing), lần đầu mở Windows có thể hiện
+"Windows protected your PC". Nếu bạn tin tưởng nguồn tải và đã kiểm tra
+mã băm SHA-256:
   Nhấn "More info" -> "Run anyway".
+Lưu ý: Chứng chỉ self-signed chỉ có tác dụng trên máy đã tự cài cert; xem
+docs\CODE_SIGNING.md nếu bạn muốn tự ký số cho bản phát hành riêng.
 
 4. DỮ LIỆU CÁ NHÂN ĐƯỢC LƯU Ở ĐÂU?
 --------------------------------------------------------
-Ứng dụng chạy ở chế độ Portable, tự tạo các mục sau ngay trong
-thư mục YTMusicDesktop khi sử dụng:
-  - config.json   (cài đặt ứng dụng)
-  - app.db        (lịch sử tải & playlist)
-  - downloads\    (thư mục nhạc/video tải về mặc định)
-  - logs\app.log  (nhật ký lỗi để kiểm tra khi có sự cố)
+Ứng dụng chạy ở chế độ Portable, tự tạo các mục sau cạnh file .exe:
+  - config.json    (cài đặt ứng dụng)
+  - app.db         (lịch sử tải, playlist, vị trí phát & cache âm lượng)
+  - bin\yt-dlp.exe (bản yt-dlp cập nhật rời nếu bạn bấm Cập nhật)
+  - lyrics_cache\  (bộ nhớ đệm lời bài hát)
+  - downloads\     (thư mục nhạc/video tải về mặc định)
+  - logs\app.log   (nhật ký lỗi để kiểm tra khi có sự cố)
 
 5. KHẮC PHỤC LỖI THƯỜNG GẶP
 --------------------------------------------------------
-- Lỗi "YouTube yêu cầu xác minh không phải bot" hoặc HTTP 429:
-  1) Đợi ít phút rồi thử lại, HOẶC
-  2) Xuất file cookies.txt (định dạng Netscape) từ trình duyệt đang
-     đăng nhập YouTube, rồi vào Cài đặt -> File cookie (cookies.txt).
-  * Lưu ý: Tùy chọn "Cookie trình duyệt" với Chrome/Edge mới trên
-    Windows có thể lỗi do bảo mật DPAPI/App-Bound; nên ưu tiên dùng
-    file cookies.txt.
+- Lỗi thiếu/bị chặn cookie, "Confirm you're not a bot" hoặc HTTP 429:
+  Nhấn nút "Hướng dẫn sửa lỗi cookie" ngay trên màn hình báo lỗi hoặc
+  nút "?" cạnh mục Cookies file trong Cài đặt để xem hướng dẫn xuất
+  file cookies.txt (định dạng Netscape).
 
 - Lỗi tải YouTube sau một thời gian dài sử dụng:
-  YouTube thường xuyên thay đổi cơ chế tải. Hãy cập nhật bản phát
-  hành mới của ứng dụng để có yt-dlp mới nhất.
+  Vào Cài đặt -> Chung -> Lõi yt-dlp -> "Kiểm tra & Cập nhật yt-dlp".
+  App sẽ tự tải bản yt-dlp.exe chính thức và kiểm tra SHA-256.
 
 - Lỗi không mở được / cần báo lỗi:
   Kiểm tra file logs\app.log trong thư mục ứng dụng.

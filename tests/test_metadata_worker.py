@@ -8,89 +8,102 @@ from typing import Any
 
 import pytest
 
-from src.core.downloader import MetadataWorker, _apply_browser_cookies, classify_metadata_error
+from src.core.downloader import MetadataWorker, _apply_browser_cookies, classify_metadata_error, classify_ytdlp_error
 from src.core.models import AppConfig
+from src.i18n import set_language
 from src.ui.widgets.settings_dialog import SettingsDialog
 
 
 def test_classify_metadata_error_cases() -> None:
-    msg_429_bot = classify_metadata_error(
-        errors=[
-            "ERROR: [youtube] IrOg6rQx9wI: Sign in to confirm you\u2019re not a bot. "
-            "Use --cookies-from-browser or --cookies for the authentication. "
-            "See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ"
-        ],
-        warnings=[
-            "[youtube] IrOg6rQx9wI: Unable to download webpage: HTTP Error 429: Too Many Requests"
-        ],
-    )
-    assert "429" in msg_429_bot
-    assert "bot" in msg_429_bot
-    assert "cookies.txt" in msg_429_bot
+    set_language("vi")
+    try:
+        msg_429_bot = classify_metadata_error(
+            errors=[
+                "ERROR: [youtube] IrOg6rQx9wI: Sign in to confirm you\u2019re not a bot. "
+                "Use --cookies-from-browser or --cookies for the authentication. "
+                "See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ"
+            ],
+            warnings=[
+                "[youtube] IrOg6rQx9wI: Unable to download webpage: HTTP Error 429: Too Many Requests"
+            ],
+        )
+        assert "429" in msg_429_bot
+        assert "bot" in msg_429_bot
+        assert "cookies.txt" in msg_429_bot
 
-    msg_bot_only = classify_metadata_error(
-        errors=["ERROR: [youtube] abc: Sign in to confirm you're not a bot."]
-    )
-    assert "bot" in msg_bot_only
-    assert "429" not in msg_bot_only
+        msg_bot_only = classify_metadata_error(
+            errors=["ERROR: [youtube] abc: Sign in to confirm you're not a bot."]
+        )
+        assert "bot" in msg_bot_only
+        assert "429" not in msg_bot_only
 
-    msg_429_only = classify_metadata_error(
-        errors=[],
-        warnings=["HTTP Error 429: Too Many Requests"],
-    )
-    assert "429" in msg_429_only
-    assert "bot" not in msg_429_only
+        msg_429_only = classify_metadata_error(
+            errors=[],
+            warnings=["HTTP Error 429: Too Many Requests"],
+        )
+        assert "429" in msg_429_only
+        assert "bot" not in msg_429_only
 
-    msg_cookie_locked = classify_metadata_error(
-        errors=["ERROR: Could not copy Chrome cookie database. See https://github.com/yt-dlp/yt-dlp/issues/7271"]
-    )
-    assert "khóa" in msg_cookie_locked.lower()
-    assert "cookies.txt" in msg_cookie_locked.lower()
+        msg_cookie_locked = classify_metadata_error(
+            errors=["ERROR: Could not copy Chrome cookie database. See https://github.com/yt-dlp/yt-dlp/issues/7271"]
+        )
+        assert "khóa" in msg_cookie_locked.lower()
+        assert "cookies.txt" in msg_cookie_locked.lower()
 
-    msg_dpapi = classify_metadata_error(
-        errors=["ERROR: Failed to decrypt with DPAPI. See https://github.com/yt-dlp/yt-dlp/issues/10927"]
-    )
-    assert "dpapi" in msg_dpapi.lower()
-    assert "cookies.txt" in msg_dpapi.lower()
+        msg_dpapi = classify_metadata_error(
+            errors=["ERROR: Failed to decrypt with DPAPI. See https://github.com/yt-dlp/yt-dlp/issues/10927"]
+        )
+        assert "dpapi" in msg_dpapi.lower()
+        assert "cookies.txt" in msg_dpapi.lower()
 
-    msg_browser_missing = classify_metadata_error(
-        errors=["could not find firefox cookies database in 'C:\\Users\\ADMIN\\AppData\\Roaming\\Mozilla\\Firefox'"]
-    )
-    assert "không tìm thấy dữ liệu cookie" in msg_browser_missing.lower()
-    assert "cookies.txt" in msg_browser_missing.lower()
+        msg_browser_missing = classify_metadata_error(
+            errors=["could not find firefox cookies database in 'C:\\Users\\ADMIN\\AppData\\Roaming\\Mozilla\\Firefox'"]
+        )
+        assert "không tìm thấy dữ liệu cookie" in msg_browser_missing.lower()
+        assert "cookies.txt" in msg_browser_missing.lower()
 
-    msg_cookie_file_missing = classify_metadata_error(
-        errors=["Không tìm thấy file cookie: C:\\tmp\\cookies.txt"]
-    )
-    assert "cookies.txt" in msg_cookie_file_missing.lower()
+        msg_cookie_file_missing = classify_metadata_error(
+            errors=["Không tìm thấy file cookie: C:\\tmp\\cookies.txt"]
+        )
+        assert "cookies.txt" in msg_cookie_file_missing.lower()
 
-    msg_ejs = classify_metadata_error(
-        errors=["ERROR: [youtube] x: Requested format is not available."],
-        warnings=[
-            "[youtube] [jsc] Remote component challenge solver script (node) was skipped.",
-            "[youtube] x: Signature solving failed: Some (or all) formats may be missing.",
-        ],
-    )
-    assert "yt-dlp-ejs" in msg_ejs
-    assert "node/deno" in msg_ejs
+        msg_ejs = classify_metadata_error(
+            errors=["ERROR: [youtube] x: Requested format is not available."],
+            warnings=[
+                "[youtube] [jsc] Remote component challenge solver script (node) was skipped.",
+                "[youtube] x: Signature solving failed: Some (or all) formats may be missing.",
+            ],
+        )
+        assert "yt-dlp-ejs" in msg_ejs
+        assert "node/deno" in msg_ejs
 
-    msg_private = classify_metadata_error(errors=["ERROR: [youtube] x: Private video"])
-    assert "riêng tư" in msg_private.lower()
+        msg_private = classify_metadata_error(errors=["ERROR: [youtube] x: Private video"])
+        assert "riêng tư" in msg_private.lower()
 
-    msg_members = classify_metadata_error(errors=["ERROR: [youtube] x: Join this channel to get access"])
-    assert "hội viên" in msg_members.lower()
+        msg_members = classify_metadata_error(errors=["ERROR: [youtube] x: Join this channel to get access"])
+        assert "hội viên" in msg_members.lower()
 
-    msg_removed = classify_metadata_error(errors=["ERROR: [youtube] x: Video unavailable"])
-    assert "bị xóa" in msg_removed.lower() or "không còn khả dụng" in msg_removed.lower()
+        msg_removed = classify_metadata_error(errors=["ERROR: [youtube] x: Video unavailable"])
+        assert "bị xóa" in msg_removed.lower() or "không còn khả dụng" in msg_removed.lower()
 
-    msg_other = classify_metadata_error(
-        errors=["\x1b[0;31mERROR:\x1b[0m [youtube] x: Something unusual happened. See https://example.com/wiki"]
-    )
-    assert "Something unusual happened." in msg_other
-    assert "https://example.com/wiki" not in msg_other
-    assert "\x1b" not in msg_other
+        msg_other = classify_metadata_error(
+            errors=["\x1b[0;31mERROR:\x1b[0m [youtube] x: Something unusual happened. See https://example.com/wiki"]
+        )
+        assert "Something unusual happened." in msg_other
+        assert "https://example.com/wiki" not in msg_other
+        assert "\x1b" not in msg_other
 
-    assert classify_metadata_error(errors=[], fallback="FALLBACK") == "FALLBACK"
+        assert classify_metadata_error(errors=[], fallback="FALLBACK") == "FALLBACK"
+    finally:
+        set_language("en")
+
+    # Verify English structured error classification flags cookie guide appropriately.
+    en_dpapi = classify_ytdlp_error(errors=["ERROR: Failed to decrypt with DPAPI."])
+    assert en_dpapi.needs_cookie_guide is True
+    assert "dpapi" in en_dpapi.message.lower()
+    assert "cookies.txt" in en_dpapi.message.lower()
+    en_gone = classify_ytdlp_error(errors=["ERROR: Video unavailable"])
+    assert en_gone.needs_cookie_guide is False
 
 
 def test_metadata_worker_reports_captured_bot_check_when_info_is_none(monkeypatch, caplog) -> None:

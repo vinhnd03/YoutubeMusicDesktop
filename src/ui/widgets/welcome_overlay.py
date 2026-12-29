@@ -234,7 +234,7 @@ class WelcomeOverlay(QWidget):
             title_font = QFont("Segoe UI", 22, QFont.Weight.DemiBold)
             painter.setFont(title_font)
             painter.setPen(title_color)
-            title_rect = QRectF(cx - 260.0, cy + 60.0 + lift_y, 520.0, 38.0)
+            title_rect = QRectF(cx - 280.0, cy + 58.0 + lift_y, 560.0, 48.0)
             painter.drawText(title_rect, Qt.AlignmentFlag.AlignCenter, "YouTube Music Desktop")
 
             # Subtitle
@@ -247,14 +247,14 @@ class WelcomeOverlay(QWidget):
             sub_font = QFont("Segoe UI", 10)
             painter.setFont(sub_font)
             painter.setPen(sub_color)
-            sub_rect = QRectF(cx - 260.0, cy + 98.0 + lift_y, 520.0, 24.0)
+            sub_rect = QRectF(cx - 280.0, cy + 104.0 + lift_y, 560.0, 30.0)
             painter.drawText(sub_rect, Qt.AlignmentFlag.AlignCenter, status_text)
 
             # Smooth progress pill bar
             prog_w = 180.0
             prog_h = 3.5
             px = cx - prog_w * 0.5
-            py = cy + 134.0 + lift_y
+            py = cy + 142.0 + lift_y
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(palette["track"])
             painter.drawRoundedRect(QRectF(px, py, prog_w, prog_h), prog_h * 0.5, prog_h * 0.5)
@@ -272,7 +272,7 @@ class WelcomeOverlay(QWidget):
             painter.setFont(QFont("Segoe UI", 9))
             painter.setPen(hint_color)
             painter.drawText(
-                QRectF(cx - 200.0, h - 42.0, 400.0, 22.0),
+                QRectF(cx - 240.0, h - 46.0, 480.0, 28.0),
                 Qt.AlignmentFlag.AlignCenter,
                 tr("welcome.skip_hint"),
             )

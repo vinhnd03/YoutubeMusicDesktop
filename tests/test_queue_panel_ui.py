@@ -41,9 +41,9 @@ def _make_task(
 def test_format_eta() -> None:
     assert format_eta(None) == ""
     assert format_eta(0) == ""
-    assert format_eta(42) == "còn 00:42"
-    assert format_eta(125) == "còn 02:05"
-    assert format_eta(3661) == "còn 1:01:01"
+    assert format_eta(42) == "00:42 left"
+    assert format_eta(125) == "02:05 left"
+    assert format_eta(3661) == "1:01:01 left"
 
 
 def test_queue_panel_empty_state_and_filter_reset(qtbot) -> None:
@@ -52,7 +52,7 @@ def test_queue_panel_empty_state_and_filter_reset(qtbot) -> None:
 
     # Initial empty state
     assert panel._stack.currentWidget() is panel._empty_state
-    assert panel._empty_title_label.text() == "Hàng đợi tải đang trống"
+    assert panel._empty_title_label.text() == "Download queue is empty"
     assert panel._reset_filter_button.isVisibleTo(panel) is False
     assert panel.overall_progress.isHidden() is True
 
@@ -69,7 +69,7 @@ def test_queue_panel_empty_state_and_filter_reset(qtbot) -> None:
     # Filter to error -> filtered empty state with reset button
     panel._filter_buttons["error"].click()
     assert panel._stack.currentWidget() is panel._empty_state
-    assert panel._empty_title_label.text() == "Không có mục nào khớp bộ lọc"
+    assert panel._empty_title_label.text() == "No items match your filters"
     assert panel._reset_filter_button.isHidden() is False
 
     # Reset restores all rows
@@ -90,11 +90,11 @@ def test_queue_panel_filters_search_and_counts(qtbot) -> None:
     ]
     panel.set_tasks(tasks)
 
-    assert panel._filter_buttons["all"].text() == "Tất cả (4)"
-    assert panel._filter_buttons["downloading"].text() == "Đang tải (1)"
-    assert panel._filter_buttons["pending"].text() == "Đang chờ (1)"
-    assert panel._filter_buttons["done"].text() == "Hoàn thành (1)"
-    assert panel._filter_buttons["error"].text() == "Lỗi / Hủy (1)"
+    assert panel._filter_buttons["all"].text() == "All (4)"
+    assert panel._filter_buttons["downloading"].text() == "Downloading (1)"
+    assert panel._filter_buttons["pending"].text() == "Pending (1)"
+    assert panel._filter_buttons["done"].text() == "Done (1)"
+    assert panel._filter_buttons["error"].text() == "Error / Cancelled (1)"
 
     panel._filter_buttons["done"].click()
     assert panel.table.rowCount() == 1
@@ -104,7 +104,7 @@ def test_queue_panel_filters_search_and_counts(qtbot) -> None:
     panel.search_input.setText("video")
     qtbot.waitUntil(lambda: panel.table.rowCount() == 1, timeout=1000)
     assert panel.table.item(0, 0).data(Qt.ItemDataRole.UserRole) == "a4"
-    assert "Lỗi: HTTP 403 Forbidden" in panel._title_widgets["a4"].sub_label.text()
+    assert "Error: HTTP 403 Forbidden" in panel._title_widgets["a4"].sub_label.full_text
 
 
 def test_queue_panel_incremental_update_eta_and_overall_progress(qtbot) -> None:
@@ -119,16 +119,16 @@ def test_queue_panel_incremental_update_eta_and_overall_progress(qtbot) -> None:
     bar_t2 = panel._progress_bars["t2"]
     assert panel.overall_progress.isHidden() is False
     assert panel.overall_progress.value() == 10
-    assert "còn 01:00" in panel.table.item(0, 4).text()
+    assert "01:00 left" in panel.table.item(0, 4).text()
 
     # Live progress update includes ETA and updates aggregate progress bar.
     panel.update_progress("t1", 60.0, 2 * 1024 * 1024, 15)
     assert bar_t1.value() == 60
     assert "2.0 MB/s" in panel.table.item(0, 4).text()
-    assert "còn 00:15" in panel.table.item(0, 4).text()
+    assert "00:15 left" in panel.table.item(0, 4).text()
     assert panel.overall_progress.value() == 30
     assert "2.0 MB/s" in panel.aggregate_stats_label.text()
-    assert "còn 00:15" in panel.aggregate_stats_label.text()
+    assert "00:15 left" in panel.aggregate_stats_label.text()
 
     # Status change on t1 keeps t2's QProgressBar instance untouched (no full rebuild).
     t1.status = DownloadStatus.COMPLETED
@@ -140,7 +140,7 @@ def test_queue_panel_incremental_update_eta_and_overall_progress(qtbot) -> None:
     assert panel._progress_bars["t1"] is bar_t1
     assert panel._progress_bars["t2"] is bar_t2
     assert panel.overall_progress.value() == 50
-    assert panel._status_pills["t1"].text() == "Hoàn thành"
+    assert panel._status_pills["t1"].text() == "Completed"
 
 
 def test_queue_panel_contextual_bulk_bar_double_click_and_playing_state(qtbot) -> None:
@@ -154,7 +154,7 @@ def test_queue_panel_contextual_bulk_bar_double_click_and_playing_state(qtbot) -
     assert panel._bulk_bar.isHidden() is True
     panel.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
     assert panel._bulk_bar.isHidden() is False
-    assert panel._bulk_count_label.text() == "Đã chọn 1 mục"
+    assert panel._bulk_count_label.text() == "1 selected"
 
     panel.clear_selection()
     assert panel._bulk_bar.isHidden() is True

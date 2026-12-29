@@ -29,22 +29,27 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QSlider,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from src.core.models import VALID_REPEAT_MODES, TrackInfo
+from src.core.sleep_timer import format_sleep_remaining
 from src.i18n import tr
 from src.ui.icons import get_icon, theme_icon_color
-from src.ui.widgets.controls import NoWheelComboBox
+from src.ui.widgets.controls import ElidedLabel, NoWheelComboBox
+from src.ui.widgets.lyrics_panel import LyricsPanel
 from src.ui.widgets.player_bar import _ClickableSeekSlider, _extract_cover_pixmap, format_duration_ms
+from src.ui.widgets.video_stage import VideoStage
 
 _PLAYBACK_RATES = (0.75, 1.0, 1.25, 1.5, 2.0)
 _SLEEP_OPTIONS = (
     ("np.sleep_off", 0),
-    ("np.sleep_15", 15 * 60),
-    ("np.sleep_30", 30 * 60),
-    ("np.sleep_60", 60 * 60),
+    ("np.sleep_15", 15),
+    ("np.sleep_30", 30),
+    ("np.sleep_60", 60),
+    ("np.sleep_custom", -1),
 )
 _SOURCE_LABEL_KEYS = {
     "queue": "np.source_queue",
@@ -334,6 +339,14 @@ class NowPlayingPanel(QWidget):
     playback_rate_changed = pyqtSignal(float)
     open_folder_requested = pyqtSignal(str)  # file_path
     playlist_track_selected = pyqtSignal(str)  # video_id
+    mini_player_requested = pyqtSignal()
+    eq_requested = pyqtSignal()
+    edit_metadata_requested = pyqtSignal(str)  # file_path
+    open_video_external_requested = pyqtSignal(str)  # file_path
+    sleep_minutes_requested = pyqtSignal(int)  # 0 = off, >0 = minutes
+    sleep_custom_requested = pyqtSignal()
+    lyrics_refresh_requested = pyqtSignal()
+    lyrics_manual_loaded = pyqtSignal(object)
 
     def __init__(
         self,
@@ -366,15 +379,20 @@ class NowPlayingPanel(QWidget):
         root.setContentsMargins(20, 18, 20, 18)
         root.setSpacing(24)
 
-        # Left column: Spinning Picture Disc Stage
+        # Left column: Spinning Picture Disc / Embedded Video Stage
         stage_card = QFrame(self)
         stage_card.setObjectName("nowPlayingStageCard")
         stage_layout = QVBoxLayout(stage_card)
-        stage_layout.setContentsMargins(16, 16, 16, 16)
+        stage_layout.setContentsMargins(14, 14, 14, 14)
         stage_layout.setSpacing(10)
 
-        self.vinyl_disc = _VinylDiscWidget(theme=theme, parent=stage_card)
-        stage_layout.addWidget(self.vinyl_disc, stretch=1)
+        self.stage_stack = QStackedWidget(stage_card)
+        self.vinyl_disc = _VinylDiscWidget(theme=theme, parent=self.stage_stack)
+        self.video_stage = VideoStage(theme=theme, parent=self.stage_stack)
+        self.video_stage.open_external_requested.connect(self.open_video_external_requested.emit)
+        self.stage_stack.addWidget(self.vinyl_disc)
+        self.stage_stack.addWidget(self.video_stage)
+        stage_layout.addWidget(self.stage_stack, stretch=1)
 
         self._stage_hint_label = QLabel(tr("np.stage_idle"), stage_card)
         self._stage_hint_label.setObjectName("mutedLabel")
@@ -388,9 +406,10 @@ class NowPlayingPanel(QWidget):
         # Track Info Card
         info_card = QFrame(self)
         info_card.setObjectName("nowPlayingInfoCard")
+        info_card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         info_layout = QVBoxLayout(info_card)
-        info_layout.setContentsMargins(20, 18, 20, 18)
-        info_layout.setSpacing(10)
+        info_layout.setContentsMargins(18, 12, 18, 12)
+        info_layout.setSpacing(6)
 
         badge_row = QHBoxLayout()
         badge_row.setSpacing(8)
@@ -409,14 +428,22 @@ class NowPlayingPanel(QWidget):
         self.sleep_status_badge.hide()
         badge_row.addWidget(self.sleep_status_badge)
 
-        self.title_label = QLabel(tr("np.no_track_title"), info_card)
+        self.edit_meta_button = QPushButton(info_card)
+        self.edit_meta_button.setObjectName("iconButton")
+        self.edit_meta_button.setFixedSize(30, 30)
+        self.edit_meta_button.setIconSize(QSize(15, 15))
+        self.edit_meta_button.setToolTip(tr("meta.action_edit"))
+        self.edit_meta_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.edit_meta_button.setEnabled(False)
+        self.edit_meta_button.clicked.connect(self._emit_edit_metadata)
+        badge_row.addWidget(self.edit_meta_button)
+
+        self.title_label = ElidedLabel(tr("np.no_track_title"), info_card)
         self.title_label.setObjectName("npTrackTitle")
-        self.title_label.setWordWrap(True)
         self.title_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
-        self.artist_label = QLabel(tr("np.no_track_artist"), info_card)
+        self.artist_label = ElidedLabel(tr("np.no_track_artist"), info_card)
         self.artist_label.setObjectName("npTrackArtist")
-        self.artist_label.setWordWrap(True)
 
         # Seek slider + times
         seek_layout = QVBoxLayout()
@@ -431,9 +458,11 @@ class NowPlayingPanel(QWidget):
         time_row = QHBoxLayout()
         self.current_time_label = QLabel("00:00", info_card)
         self.current_time_label.setObjectName("mutedLabel")
+        self.current_time_label.setMinimumSize(44, 18)
         self.total_time_label = QLabel("00:00", info_card)
         self.total_time_label.setObjectName("mutedLabel")
-        self.total_time_label.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.total_time_label.setMinimumSize(44, 18)
+        self.total_time_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         time_row.addWidget(self.current_time_label)
         time_row.addStretch()
         time_row.addWidget(self.total_time_label)
@@ -466,6 +495,7 @@ class NowPlayingPanel(QWidget):
         self.play_pause_button = QPushButton(info_card)
         self.play_pause_button.setObjectName("npPlayButton")
         self.play_pause_button.setFixedSize(54, 54)
+        self.play_pause_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.play_pause_button.setIconSize(QSize(24, 24))
         self.play_pause_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.play_pause_button.setToolTip(tr("player.play"))
@@ -496,14 +526,14 @@ class NowPlayingPanel(QWidget):
         transport_row.addWidget(self.repeat_button)
         transport_row.addStretch()
 
-        # Utility row: Speed, Sleep Timer, Volume, Open Folder
-        tools_row = QHBoxLayout()
-        tools_row.setSpacing(8)
+        # Utility rows (split cleanly across 2 rows so nothing clips at minimum window width)
+        tools_row_1 = QHBoxLayout()
+        tools_row_1.setSpacing(6)
 
         self._speed_label = QLabel(tr("np.speed_label"), info_card)
         self._speed_label.setObjectName("mutedLabel")
         self.speed_combo = NoWheelComboBox(info_card)
-        self.speed_combo.setMinimumWidth(78)
+        self.speed_combo.setMinimumWidth(92)
         for rate in _PLAYBACK_RATES:
             label = "1.0x" if rate == 1.0 else f"{rate:g}x"
             self.speed_combo.addItem(label, rate)
@@ -511,11 +541,27 @@ class NowPlayingPanel(QWidget):
         self.speed_combo.currentIndexChanged.connect(self._on_speed_changed)
 
         self.sleep_combo = NoWheelComboBox(info_card)
-        self.sleep_combo.setMinimumWidth(116)
-        for key, secs in _SLEEP_OPTIONS:
-            self.sleep_combo.addItem(tr(key), secs)
+        self.sleep_combo.setMinimumWidth(164)
+        for key, mins in _SLEEP_OPTIONS:
+            self.sleep_combo.addItem(tr(key), mins)
         self.sleep_combo.setToolTip(tr("np.sleep_tip"))
         self.sleep_combo.currentIndexChanged.connect(self._on_sleep_option_changed)
+
+        self.eq_button = QPushButton(tr("eq.button"), info_card)
+        self.eq_button.setObjectName("queueToolbarBtn")
+        self.eq_button.setIconSize(QSize(14, 14))
+        self.eq_button.setToolTip(tr("eq.button_tip"))
+        self.eq_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.eq_button.clicked.connect(self.eq_requested.emit)
+
+        tools_row_1.addWidget(self._speed_label)
+        tools_row_1.addWidget(self.speed_combo)
+        tools_row_1.addWidget(self.sleep_combo)
+        tools_row_1.addStretch()
+        tools_row_1.addWidget(self.eq_button)
+
+        tools_row_2 = QHBoxLayout()
+        tools_row_2.setSpacing(6)
 
         self.mute_button = QPushButton(info_card)
         self.mute_button.setObjectName("iconButton")
@@ -527,14 +573,22 @@ class NowPlayingPanel(QWidget):
 
         self.volume_slider = QSlider(Qt.Orientation.Horizontal, info_card)
         self.volume_slider.setRange(0, 100)
-        self.volume_slider.setFixedWidth(96)
+        self.volume_slider.setFixedWidth(92)
         self.volume_slider.setValue(max(0, min(100, int(initial_volume))))
         self.volume_slider.setToolTip(tr("player.volume_tip"))
         self.volume_slider.valueChanged.connect(self._on_volume_slider_changed)
 
         self.volume_value_label = QLabel(f"{self.volume_slider.value()}%", info_card)
         self.volume_value_label.setObjectName("mutedLabel")
-        self.volume_value_label.setMinimumWidth(34)
+        self.volume_value_label.setMinimumWidth(38)
+
+        self.mini_player_button = QPushButton(info_card)
+        self.mini_player_button.setObjectName("iconButton")
+        self.mini_player_button.setFixedSize(32, 32)
+        self.mini_player_button.setIconSize(QSize(16, 16))
+        self.mini_player_button.setToolTip(tr("mini.open_tip"))
+        self.mini_player_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mini_player_button.clicked.connect(self.mini_player_requested.emit)
 
         self.open_folder_button = QPushButton(tr("common.open_folder"), info_card)
         self.open_folder_button.setObjectName("queueToolbarBtn")
@@ -543,15 +597,12 @@ class NowPlayingPanel(QWidget):
         self.open_folder_button.setEnabled(False)
         self.open_folder_button.clicked.connect(self._emit_open_folder)
 
-        tools_row.addWidget(self._speed_label)
-        tools_row.addWidget(self.speed_combo)
-        tools_row.addWidget(self.sleep_combo)
-        tools_row.addStretch()
-        tools_row.addWidget(self.mute_button)
-        tools_row.addWidget(self.volume_slider)
-        tools_row.addWidget(self.volume_value_label)
-        tools_row.addSpacing(4)
-        tools_row.addWidget(self.open_folder_button)
+        tools_row_2.addWidget(self.mute_button)
+        tools_row_2.addWidget(self.volume_slider)
+        tools_row_2.addWidget(self.volume_value_label)
+        tools_row_2.addStretch()
+        tools_row_2.addWidget(self.mini_player_button)
+        tools_row_2.addWidget(self.open_folder_button)
 
         info_layout.addLayout(badge_row)
         info_layout.addWidget(self.title_label)
@@ -559,9 +610,10 @@ class NowPlayingPanel(QWidget):
         info_layout.addSpacing(4)
         info_layout.addLayout(seek_layout)
         info_layout.addLayout(transport_row)
-        info_layout.addLayout(tools_row)
+        info_layout.addLayout(tools_row_1)
+        info_layout.addLayout(tools_row_2)
 
-        # Up Next / Active Playlist Card
+        # Up Next / Lyrics Switchable Card
         queue_card = QFrame(self)
         queue_card.setObjectName("nowPlayingInfoCard")
         queue_layout = QVBoxLayout(queue_card)
@@ -569,27 +621,54 @@ class NowPlayingPanel(QWidget):
         queue_layout.setSpacing(8)
 
         q_header = QHBoxLayout()
-        self._queue_title_label = QLabel(tr("np.up_next_title"), queue_card)
-        self._queue_title_label.setObjectName("previewSectionTitle")
+        q_header.setSpacing(6)
+        self.pane_up_next_btn = QPushButton(tr("np.pane_up_next"), queue_card)
+        self.pane_up_next_btn.setObjectName("queueFilterChip")
+        self.pane_up_next_btn.setCheckable(True)
+        self.pane_up_next_btn.setChecked(True)
+        self.pane_up_next_btn.setProperty("active", "true")
+        self.pane_up_next_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pane_up_next_btn.clicked.connect(lambda: self._switch_right_pane(0))
+
+        self.pane_lyrics_btn = QPushButton(tr("np.pane_lyrics"), queue_card)
+        self.pane_lyrics_btn.setObjectName("queueFilterChip")
+        self.pane_lyrics_btn.setCheckable(True)
+        self.pane_lyrics_btn.setChecked(False)
+        self.pane_lyrics_btn.setProperty("active", "false")
+        self.pane_lyrics_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pane_lyrics_btn.clicked.connect(lambda: self._switch_right_pane(1))
+
         self._queue_count_label = QLabel(tr("np.up_next_count", count=0), queue_card)
         self._queue_count_label.setObjectName("mutedLabel")
-        q_header.addWidget(self._queue_title_label)
+        q_header.addWidget(self.pane_up_next_btn)
+        q_header.addWidget(self.pane_lyrics_btn)
         q_header.addStretch()
         q_header.addWidget(self._queue_count_label)
 
-        self.up_next_list = QListWidget(queue_card)
+        self._right_pane_stack = QStackedWidget(queue_card)
+        self.up_next_list = QListWidget(self._right_pane_stack)
         self.up_next_list.setObjectName("npUpNextList")
+        self.up_next_list.setMinimumHeight(72)
         self.up_next_list.setAlternatingRowColors(True)
         self.up_next_list.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.up_next_list.itemClicked.connect(self._on_up_next_clicked)
 
-        queue_layout.addLayout(q_header)
-        queue_layout.addWidget(self.up_next_list, stretch=1)
+        self.lyrics_panel = LyricsPanel(theme=theme, parent=self._right_pane_stack)
+        self.lyrics_panel.setMinimumHeight(72)
+        self.lyrics_panel.seek_requested.connect(self.seek_requested.emit)
+        self.lyrics_panel.refresh_requested.connect(self.lyrics_refresh_requested.emit)
+        self.lyrics_panel.manual_lyrics_loaded.connect(self.lyrics_manual_loaded.emit)
 
-        right_col.addWidget(info_card)
+        self._right_pane_stack.addWidget(self.up_next_list)
+        self._right_pane_stack.addWidget(self.lyrics_panel)
+
+        queue_layout.addLayout(q_header)
+        queue_layout.addWidget(self._right_pane_stack, stretch=1)
+
+        right_col.addWidget(info_card, 0)
         right_col.addWidget(queue_card, stretch=1)
 
-        root.addWidget(stage_card, stretch=5)
+        root.addWidget(stage_card, stretch=4)
         root.addLayout(right_col, stretch=6)
 
         self.apply_icon_theme(theme)
@@ -643,11 +722,18 @@ class NowPlayingPanel(QWidget):
         self.mute_button.setAccessibleName(tr("player.volume_acc"))
         self.volume_slider.setToolTip(tr("player.volume_tip"))
         self.open_folder_button.setText(tr("common.open_folder"))
+        self.edit_meta_button.setToolTip(tr("meta.action_edit"))
+        self.eq_button.setText(tr("eq.button"))
+        self.eq_button.setToolTip(tr("eq.button_tip"))
+        self.mini_player_button.setToolTip(tr("mini.open_tip"))
         self.sleep_combo.setToolTip(tr("np.sleep_tip"))
-        for idx, (key, _secs) in enumerate(_SLEEP_OPTIONS):
+        for idx, (key, _mins) in enumerate(_SLEEP_OPTIONS):
             self.sleep_combo.setItemText(idx, tr(key))
-        self._queue_title_label.setText(tr("np.up_next_title"))
+        self.pane_up_next_btn.setText(tr("np.pane_up_next"))
+        self.pane_lyrics_btn.setText(tr("np.pane_lyrics"))
         self._queue_count_label.setText(tr("np.up_next_count", count=len(self._playlist_entries)))
+        self.lyrics_panel.retranslate_ui()
+        self.video_stage.retranslate_ui()
         if self._sleep_remaining_sec > 0:
             self._update_sleep_badge()
 
@@ -670,10 +756,15 @@ class NowPlayingPanel(QWidget):
     def apply_icon_theme(self, theme: str) -> None:
         self._theme = theme
         self.vinyl_disc.set_theme(theme)
+        self.lyrics_panel.apply_icon_theme(theme)
+        self.video_stage.apply_icon_theme(theme)
         fg = theme_icon_color(theme)
         self.prev_button.setIcon(get_icon("prev", fg, 19))
         self.next_button.setIcon(get_icon("next", fg, 19))
         self.open_folder_button.setIcon(get_icon("folder", fg, 14))
+        self.edit_meta_button.setIcon(get_icon("edit", fg, 15))
+        self.eq_button.setIcon(get_icon("eq", fg, 14))
+        self.mini_player_button.setIcon(get_icon("mini_player", fg, 16))
         self._refresh_play_icon()
         self._refresh_volume_icon()
         self.set_shuffle_enabled(self._shuffle_enabled)
@@ -697,8 +788,12 @@ class NowPlayingPanel(QWidget):
             self.artist_label.setText(tr("np.no_track_artist"))
             self._stage_hint_label.setText(tr("np.stage_idle"))
             self.open_folder_button.setEnabled(False)
+            self.edit_meta_button.setEnabled(False)
+            self.stage_stack.setCurrentIndex(0)
+            self.video_stage.set_current_file(None)
             self.vinyl_disc.set_cover(_extract_cover_pixmap(None, size=_DISC_COVER_SIZE), has_track=False)
             self.vinyl_disc.set_playing(False)
+            self.lyrics_panel.set_empty(not_found=False)
             self.update_duration(0)
             self.update_position(0)
             self._refresh_up_next_highlight()
@@ -708,18 +803,29 @@ class NowPlayingPanel(QWidget):
         self.source_badge.setText(tr(src_key).upper())
         ext = file_path.suffix.lstrip(".").upper() if file_path is not None else "MP3"
         self.format_badge.setText(ext or "MP3")
-        self.format_badge.setProperty("media", "video" if ext in ("MP4", "MKV", "WEBM") else "audio")
+        is_video = track.media_type == "video" or ext in ("MP4", "MKV", "WEBM")
+        self.format_badge.setProperty("media", "video" if is_video else "audio")
         _repolish(self.format_badge)
         self.format_badge.show()
 
         self.title_label.setText(track.title)
         self.artist_label.setText(track.artist or tr("common.youtube"))
-        self.open_folder_button.setEnabled(file_path is not None and file_path.exists())
+        has_file = file_path is not None and file_path.exists()
+        self.open_folder_button.setEnabled(has_file)
+        self.edit_meta_button.setEnabled(has_file)
         self._stage_hint_label.setText(tr("np.stage_playing") if self._is_playing else tr("np.stage_paused"))
 
-        cover = _extract_cover_pixmap(file_path, size=_DISC_COVER_SIZE)
-        self.vinyl_disc.set_cover(cover, has_track=True)
-        self.vinyl_disc.set_playing(self._is_playing)
+        if is_video:
+            self.stage_stack.setCurrentIndex(1)
+            self.video_stage.set_current_file(file_path)
+            self.vinyl_disc.set_playing(False)
+        else:
+            self.stage_stack.setCurrentIndex(0)
+            self.video_stage.exit_fullscreen()
+            self.video_stage.set_current_file(None)
+            cover = _extract_cover_pixmap(file_path, size=_DISC_COVER_SIZE)
+            self.vinyl_disc.set_cover(cover, has_track=True)
+            self.vinyl_disc.set_playing(self._is_playing)
         self._refresh_up_next_highlight()
 
     def update_playback_state(self, state: QMediaPlayer.PlaybackState) -> None:
@@ -735,6 +841,7 @@ class NowPlayingPanel(QWidget):
         self.total_time_label.setText(format_duration_ms(self._duration_ms))
 
     def update_position(self, position_ms: int) -> None:
+        self.lyrics_panel.update_position(position_ms)
         if self._is_user_seeking:
             return
         clamped = max(0, min(position_ms, self._duration_ms)) if self._duration_ms > 0 else max(0, position_ms)
@@ -818,15 +925,29 @@ class NowPlayingPanel(QWidget):
         rate = float(self.speed_combo.currentData() or 1.0)
         self.playback_rate_changed.emit(rate)
 
-    def _on_sleep_option_changed(self, _index: int) -> None:
-        secs = int(self.sleep_combo.currentData() or 0)
-        self._sleep_remaining_sec = secs
-        if secs <= 0:
-            self._sleep_timer.stop()
+    def update_sleep_remaining(self, seconds: int) -> None:
+        self._sleep_remaining_sec = max(0, int(seconds))
+        if self._sleep_remaining_sec <= 0:
             self.sleep_status_badge.hide()
+            self.sleep_combo.blockSignals(True)
+            self.sleep_combo.setCurrentIndex(0)
+            self.sleep_combo.blockSignals(False)
             return
         self._update_sleep_badge()
-        self._sleep_timer.start()
+
+    def _on_sleep_option_changed(self, _index: int) -> None:
+        mins = int(self.sleep_combo.currentData() or 0)
+        if mins == -1:
+            self.sleep_custom_requested.emit()
+            return
+        self._sleep_remaining_sec = mins * 60
+        if mins <= 0:
+            self._sleep_timer.stop()
+            self.sleep_status_badge.hide()
+        else:
+            self._update_sleep_badge()
+            self._sleep_timer.start()
+        self.sleep_minutes_requested.emit(mins)
 
     def _on_sleep_tick(self) -> None:
         if self._sleep_remaining_sec <= 1:
@@ -843,9 +964,43 @@ class NowPlayingPanel(QWidget):
         self._update_sleep_badge()
 
     def _update_sleep_badge(self) -> None:
-        mins, secs = divmod(max(0, self._sleep_remaining_sec), 60)
-        self.sleep_status_badge.setText(tr("np.sleep_badge", mins=mins, secs=secs))
+        if self._sleep_remaining_sec >= 3600:
+            hours, rem = divmod(self._sleep_remaining_sec, 3600)
+            mins, secs = divmod(rem, 60)
+            self.sleep_status_badge.setText(tr("np.sleep_badge_hms", h=hours, m=mins, s=secs))
+        else:
+            mins, secs = divmod(max(0, self._sleep_remaining_sec), 60)
+            self.sleep_status_badge.setText(tr("np.sleep_badge", mins=mins, secs=secs))
         self.sleep_status_badge.show()
+
+    def _switch_right_pane(self, index: int) -> None:
+        self._right_pane_stack.setCurrentIndex(index)
+        up_active = index == 0
+        self.pane_up_next_btn.setChecked(up_active)
+        self.pane_up_next_btn.setProperty("active", "true" if up_active else "false")
+        self.pane_lyrics_btn.setChecked(not up_active)
+        self.pane_lyrics_btn.setProperty("active", "false" if up_active else "true")
+        _repolish(self.pane_up_next_btn)
+        _repolish(self.pane_lyrics_btn)
+        self._queue_count_label.setVisible(up_active)
+
+    def _emit_edit_metadata(self) -> None:
+        if self._current_path is not None:
+            self.edit_metadata_requested.emit(str(self._current_path))
+
+    def set_custom_sleep_label(self, minutes: int) -> None:
+        self.sleep_combo.blockSignals(True)
+        try:
+            custom_idx = self.sleep_combo.findData(-1)
+            if custom_idx >= 0:
+                self.sleep_combo.setItemText(custom_idx, tr("np.sleep_custom_item", mins=minutes))
+                self.sleep_combo.setCurrentIndex(custom_idx)
+        finally:
+            self.sleep_combo.blockSignals(False)
+
+    def stop_local_sleep_timer(self) -> None:
+        """Stop panel-local fallback timer when MainWindow's shared controller manages it."""
+        self._sleep_timer.stop()
 
     def _on_slider_pressed(self) -> None:
         self._is_user_seeking = True

@@ -85,6 +85,7 @@ class LocalMusicPanel(QWidget):
     delete_requested = pyqtSignal(str)  # file_path
     bulk_delete_requested = pyqtSignal(list)  # list[str] file paths
     add_to_playlist_requested = pyqtSignal(list)  # list[str] audio file paths
+    edit_metadata_requested = pyqtSignal(str)  # file_path
 
     def __init__(self, theme: str = "dark", parent=None) -> None:
         super().__init__(parent)
@@ -210,7 +211,7 @@ class LocalMusicPanel(QWidget):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setShowGrid(False)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(44)
+        self.table.verticalHeader().setDefaultSectionSize(46)
 
         header = self.table.horizontalHeader()
         header.setSectionsClickable(True)
@@ -218,18 +219,18 @@ class LocalMusicPanel(QWidget):
         header.setSortIndicator(self._sort_col, Qt.SortOrder.AscendingOrder)
         header.sectionClicked.connect(self._on_header_clicked)
         header.setSectionResizeMode(_COL_CHECK, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_CHECK, 36)
+        self.table.setColumnWidth(_COL_CHECK, 38)
         header.setSectionResizeMode(_COL_TITLE, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(_COL_ARTIST, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(_COL_ARTIST, 170)
+        self.table.setColumnWidth(_COL_ARTIST, 175)
         header.setSectionResizeMode(_COL_TYPE, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_TYPE, 72)
+        self.table.setColumnWidth(_COL_TYPE, 78)
         header.setSectionResizeMode(_COL_DURATION, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_DURATION, 84)
+        self.table.setColumnWidth(_COL_DURATION, 88)
         header.setSectionResizeMode(_COL_SIZE, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_SIZE, 90)
+        self.table.setColumnWidth(_COL_SIZE, 94)
         header.setSectionResizeMode(_COL_ACTIONS, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_ACTIONS, 152)
+        self.table.setColumnWidth(_COL_ACTIONS, 186)
 
         self.table.itemChanged.connect(self._on_item_changed)
         self.table.itemSelectionChanged.connect(self._refresh_selection_ui)
@@ -572,6 +573,11 @@ class LocalMusicPanel(QWidget):
             pl_btn = _make_icon_button("playlist", tr("local.action_playlist"), fg, parent=container)
             pl_btn.clicked.connect(lambda _, p=item.path: self.add_to_playlist_requested.emit([p]))
             row_layout.addWidget(pl_btn)
+
+        if item.media_type in ("audio", "video"):
+            edit_btn = _make_icon_button("edit", tr("meta.action_edit"), fg, parent=container)
+            edit_btn.clicked.connect(lambda _, p=item.path: self.edit_metadata_requested.emit(p))
+            row_layout.addWidget(edit_btn)
 
         open_btn = _make_icon_button("folder", tr("common.open_file_folder"), fg, parent=container)
         open_btn.clicked.connect(lambda _, p=item.path: self.open_file_folder_requested.emit(p))

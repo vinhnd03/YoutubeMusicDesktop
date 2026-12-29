@@ -29,7 +29,7 @@ def _make_audio_file(path: Path, payload: bytes = b"\x00" * 64) -> Path:
 def test_migration_v3_upgrades_and_cascades_delete(tmp_path: Path) -> None:
     db_path = tmp_path / "app.db"
     assert run_migrations(db_path) == SCHEMA_VERSION
-    assert SCHEMA_VERSION == 3
+    assert SCHEMA_VERSION >= 3
 
     repo = PlaylistRepository(db_path)
     pl = repo.create_playlist("Chill")
@@ -135,7 +135,7 @@ def test_playlist_panel_ui_reorder_filter_and_missing_badge(qtbot, tmp_path: Pat
     panel.set_items(repo.get_playlist(pl.id), items, missing_ids={items[1].id})
 
     assert panel.table.rowCount() == 2
-    assert "Thiếu file" in panel.table.item(1, 1).text()
+    assert "Missing" in panel.table.item(1, 1).text()
     assert panel.table.dragEnabled() is True
 
     # Selecting second row enables move up and emits new order
@@ -178,7 +178,7 @@ def test_mainwindow_playlist_playback_skips_missing_and_preserves_files(qtbot, t
     repo = DownloadRepository(db_path)
     pl_repo = PlaylistRepository(db_path)
     cfg_mgr = ConfigManager(tmp_path / "config.json")
-    cfg = AppConfig(download_dir=str(tmp_path / "downloads"))
+    cfg = AppConfig(download_dir=str(tmp_path / "downloads"), lyrics_auto_fetch=False)
     cfg_mgr.save(cfg)
 
     win = MainWindow(
@@ -268,10 +268,10 @@ def test_history_table_add_to_playlist_filters_audio_and_row_button(qtbot, tmp_p
     video_row = next(i for i, r in enumerate(records) if r.video_id == "vid1")
     audio_btns = ht.table.cellWidget(audio_row, 6).findChildren(type(ht.add_to_playlist_button))
     video_btns = ht.table.cellWidget(video_row, 6).findChildren(type(ht.add_to_playlist_button))
-    assert any(b.toolTip() == "Thêm vào playlist" for b in audio_btns)
-    assert not any(b.toolTip() == "Thêm vào playlist" for b in video_btns)
+    assert any(b.toolTip() == "Add to playlist" for b in audio_btns)
+    assert not any(b.toolTip() == "Add to playlist" for b in video_btns)
 
-    pl_btn = next(b for b in audio_btns if b.toolTip() == "Thêm vào playlist")
+    pl_btn = next(b for b in audio_btns if b.toolTip() == "Add to playlist")
     pl_btn.click()
     assert emitted == [["aud1"], ["aud1"]]
     repo.close()
@@ -283,7 +283,7 @@ def test_mainwindow_add_history_videos_to_playlist_skips_missing_and_uses_fallba
     repo = DownloadRepository(db_path)
     pl_repo = PlaylistRepository(db_path)
     cfg_mgr = ConfigManager(tmp_path / "config.json")
-    cfg = AppConfig(download_dir=str(tmp_path / "downloads"))
+    cfg = AppConfig(download_dir=str(tmp_path / "downloads"), lyrics_auto_fetch=False)
     cfg_mgr.save(cfg)
 
     existing_mp3 = _make_audio_file(tmp_path / "downloads" / "raw_name.mp3")
@@ -332,6 +332,6 @@ def test_mainwindow_add_history_videos_to_playlist_skips_missing_and_uses_fallba
     assert items[0].title == "Pretty Title"
     assert items[0].artist == "Pretty Artist"
     assert items[0].duration_sec == 215
-    assert "bỏ qua 1 file thiếu" in win._status_bar.currentMessage()
+    assert "skipped 1 missing file" in win._status_bar.currentMessage()
     pl_repo.close()
     repo.close()

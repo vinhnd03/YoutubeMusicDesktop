@@ -38,6 +38,7 @@ class QueueManager(QObject):
         video_output_dir_provider: Optional[Callable[[], Path]] = None,
         release_file_callback: Optional[Callable[[Path], bool]] = None,
         worker_factory: Optional[WorkerFactory] = None,
+        app_data_dir: Optional[Path] = None,
         parent: Optional[QObject] = None,
     ) -> None:
         super().__init__(parent)
@@ -48,6 +49,7 @@ class QueueManager(QObject):
         self._get_video_output_dir = video_output_dir_provider or output_dir_provider
         self._release_file = release_file_callback
         self._worker_factory = worker_factory or self._default_worker_factory
+        self._app_data_dir = Path(app_data_dir) if app_data_dir is not None else None
 
         self._tasks: dict[str, DownloadTask] = {}
         self._order: list[str] = []
@@ -69,6 +71,7 @@ class QueueManager(QObject):
             config=config,
             output_dir=output_dir,
             force_redownload=force_redownload,
+            app_data_dir=self._app_data_dir,
         )
 
     @property

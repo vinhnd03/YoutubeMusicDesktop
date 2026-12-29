@@ -70,7 +70,7 @@ class UrlInputBar(QFrame):
         self.url_input.textChanged.connect(self._on_text_changed)
 
         self.mode_combo = NoWheelComboBox(self)
-        self.mode_combo.setMinimumWidth(124)
+        self.mode_combo.setMinimumWidth(156)
         self.mode_combo.addItem(tr("url_bar.mode_audio"), "audio")
         self.mode_combo.addItem(tr("url_bar.mode_video"), "video")
         idx = self.mode_combo.findData(mode if mode in ("audio", "video") else "audio")

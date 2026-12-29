@@ -310,3 +310,19 @@ class PlaylistRepository:
             "UPDATE playlist_items SET position = ? WHERE playlist_id = ? AND id = ?;",
             [(pos, playlist_id, int(row["id"])) for pos, row in enumerate(rows)],
         )
+
+    def update_item_metadata_by_path(self, normalized_path: str, title: str, artist: str) -> int:
+        """Sync edited title/artist metadata across every playlist entry referencing the file."""
+        cleaned_title = title.strip()
+        if not normalized_path or not cleaned_title:
+            return 0
+        with self._session(write=True) as conn:
+            cursor = conn.execute(
+                """
+                UPDATE playlist_items
+                SET title = ?, artist = ?
+                WHERE normalized_path = ?;
+                """,
+                (cleaned_title, artist.strip(), normalized_path),
+            )
+            return int(cursor.rowcount)

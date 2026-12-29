@@ -7,8 +7,10 @@ import traceback
 from pathlib import Path
 from typing import Optional
 
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication
 
+from src import APP_VERSION
 from src.core.config_manager import ConfigManager
 from src.core.downloader import detect_js_runtimes
 from src.database.download_repo import DownloadRepository
@@ -16,9 +18,10 @@ from src.database.migrations import run_migrations
 from src.i18n import set_language, tr
 from src.ui.main_window import MainWindow, apply_theme
 from src.utils.logger import setup_logger
-from src.utils.paths import get_app_data_dir, get_ffmpeg_path
+from src.utils.paths import get_app_data_dir, get_ffmpeg_path, get_resource_path
 
 APP_TITLE = "YouTube Music Desktop"
+APP_USER_MODEL_ID = "YTMusicDesktop.App"
 
 
 def _show_fatal_error(title: str, message: str) -> None:
@@ -101,8 +104,20 @@ def main() -> int:
             js_summary,
         )
 
+        if os.name == "nt":
+            try:
+                import ctypes
+
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
+            except Exception:
+                pass
+
         app = QApplication(sys.argv)
         app.setApplicationName(APP_TITLE)
+        app.setApplicationVersion(APP_VERSION)
+        icon_path = get_resource_path("app_icon.ico")
+        if icon_path.is_file():
+            app.setWindowIcon(QIcon(str(icon_path)))
         apply_theme(app, config.theme)
 
         window = MainWindow(

@@ -18,7 +18,7 @@ def test_queue_panel_stop_all_button_and_tooltips(qtbot) -> None:
     qtbot.addWidget(panel)
 
     assert panel.stop_all_button.isEnabled() is False
-    assert panel.stop_all_button.toolTip() == "Dừng toàn bộ hàng chờ"
+    assert panel.stop_all_button.toolTip() == "Stop all active and pending downloads"
     assert panel.clear_button.toolTip()
 
     t1 = DownloadTask(
@@ -59,13 +59,13 @@ def test_player_bar_icon_tooltips_and_mute_toggle(qtbot) -> None:
     bar = PlayerBar(initial_volume=60, theme="dark")
     qtbot.addWidget(bar)
 
-    assert bar.play_pause_button.toolTip() == "Phát (Space)"
-    assert bar.stop_button.toolTip() == "Dừng phát"
-    assert bar.mute_button.toolTip() == "Tắt tiếng"
+    assert bar.play_pause_button.toolTip() == "Play (Space)"
+    assert bar.stop_button.toolTip() == "Stop"
+    assert bar.mute_button.toolTip() == "Mute"
 
     bar.mute_button.click()
     assert bar.volume_slider.value() == 0
-    assert bar.mute_button.toolTip() == "Bật lại âm lượng"
+    assert bar.mute_button.toolTip() == "Unmute"
 
     bar.mute_button.click()
     assert bar.volume_slider.value() == 60

@@ -1,5 +1,5 @@
 ========================================================
-  YouTube Music Desktop (Windows 64-bit - Portable)
+  YouTube Music Desktop v1.0.2 (Windows 64-bit Portable)
   (Vietnamese version: HUONG_DAN.txt)
 ========================================================
 
@@ -8,7 +8,7 @@
 - Extract the ENTIRE "YTMusicDesktop" folder to a writable
   location (e.g., D:\Apps\YTMusicDesktop or Desktop\YTMusicDesktop).
 - DO NOT place it inside C:\Program Files\ (the app needs write
-  permission to store settings, history, and downloads next to the .exe).
+  permission to store settings, history, cached lyrics, and downloads).
 - DO NOT copy only YTMusicDesktop.exe — keep the "_internal" folder
   alongside it.
 - Launch "YTMusicDesktop.exe" to start using the app.
@@ -16,42 +16,51 @@
   (No need to install Python, FFmpeg, Node.js, or Deno — all
    required components are bundled inside.)
 
-2. QUICK FEATURES OVERVIEW
+2. HIGHLIGHTS (v1.0.2)
 --------------------------------------------------------
-- Paste a YouTube video or playlist URL to preview and download
-  Music (MP3) or Video (MP4 / MKV / WEBM, optional subtitles).
-- Smart caching plays already-downloaded items instantly.
-- Queue & prefetch downloads with pause, cancel, retry, and bulk actions.
-- Local Media browser & custom audio Playlists (.mp3, .wav, .flac, .m4a, .ogg, .aac).
-- Switch Language (English / Vietnamese) and Theme (Dark / Light) in Settings.
+- Default language: English (switch to Tiếng Việt anytime in Settings).
+- Default quality: Best (MP3 320 kbps & Video Best available).
+- Floating Mini Player (always-on-top) & System Tray background mode.
+- Global Media Hotkeys (Play/Pause/Next/Prev/Stop) working while gaming
+  or using other apps (configurable in Settings).
+- Automatically saves last track & playback position on exit (resumes paused).
+- In-app video playback (double-click fullscreen, external player fallback).
+- Synchronized Lyrics (sidecar .lrc/.vtt/.srt, YouTube subtitles, LRCLIB API).
+- Custom Sleep Timer supporting any integer duration (1–720 minutes).
+- Built-in Song Metadata Editor (Title, Artist, Album, Year, Genre, Cover art).
+- Event-driven Clipboard watcher with non-intrusive preview banner.
+- 5-band Equalizer (FFmpeg audio pipe) & EBU R128 loudness normalization.
+- One-click "Check & Update yt-dlp" inside Settings (with SHA-256 verification).
 
 3. WINDOWS SMARTSCREEN WARNING
 --------------------------------------------------------
-Because the .exe is not code-signed, Windows may show
-"Windows protected your PC" on first launch. If you trust the source:
+Unless a release is signed with a publicly trusted CA certificate (OV/EV or
+Azure Trusted Signing), Windows may show "Windows protected your PC" on first
+launch. If you trust the source and verified the SHA-256 checksum:
   Click "More info" -> "Run anyway".
+Note: Self-signed certificates only eliminate prompts on PCs that manually
+trust that root cert. See docs\CODE_SIGNING.md in the repository for details.
 
 4. WHERE IS YOUR PERSONAL DATA STORED?
 --------------------------------------------------------
-The app runs in Portable mode and automatically creates these items
-inside the YTMusicDesktop folder:
-  - config.json   (application settings)
-  - app.db        (download history & playlists)
-  - downloads\    (default folder for downloaded music/videos)
-  - logs\app.log  (error log for troubleshooting)
+The app runs in Portable mode next to YTMusicDesktop.exe:
+  - config.json    (application settings)
+  - app.db         (history, playlists, resume positions, loudness cache)
+  - bin\yt-dlp.exe (user-updated standalone yt-dlp binary, if updated)
+  - lyrics_cache\  (cached lyrics files)
+  - downloads\     (default folder for downloaded music/videos)
+  - logs\app.log   (error log for troubleshooting)
 
 5. TROUBLESHOOTING
 --------------------------------------------------------
-- "Confirm you're not a bot" or HTTP 429 errors:
-  1) Wait a few minutes and try again, OR
-  2) Export a cookies.txt file (Netscape format) from a browser signed
-     into YouTube, then open Settings -> Cookie file (cookies.txt).
-  * Note: Reading cookies directly from modern Chrome/Edge on Windows
-    may fail due to DPAPI/App-Bound encryption; prefer cookies.txt.
+- Missing/blocked cookie errors, "Confirm you're not a bot", or HTTP 429:
+  Click "How to fix cookies" directly on the error card or the "?" button
+  beside Cookies file in Settings for step-by-step instructions to export a
+  Netscape cookies.txt file.
 
-- Downloads stop working after some time:
-  YouTube frequently changes its extraction mechanism. Please update
-  to a newer release of the application to get the latest yt-dlp.
+- Downloads stop working after YouTube changes:
+  Open Settings -> General -> yt-dlp Engine -> "Check & Update yt-dlp".
+  The app downloads the official binary and verifies its SHA-256 checksum.
 
 - App fails to open / reporting a bug:
   Check logs\app.log inside the application folder.

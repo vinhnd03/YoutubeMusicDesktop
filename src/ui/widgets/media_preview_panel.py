@@ -23,6 +23,7 @@ from src.core.downloader import estimate_audio_size_bytes
 from src.core.models import AppConfig, TrackInfo
 from src.i18n import tr
 from src.ui.icons import get_icon, theme_icon_color
+from src.ui.widgets.controls import ElidedLabel
 from src.ui.widgets.loading import LoadingSpinner
 from src.ui.widgets.player_bar import format_duration_ms
 from src.utils.paths import get_resource_path
@@ -199,6 +200,9 @@ class MediaPreviewPanel(QWidget):
     play_requested = pyqtSignal(str)  # video_id (for already-downloaded items)
     retry_requested = pyqtSignal(str)  # last_url
     back_to_home_requested = pyqtSignal()
+    cookie_guide_requested = pyqtSignal()
+    open_cookie_settings_requested = pyqtSignal()
+    url_copied = pyqtSignal(str)
 
     def __init__(self, theme: str = "dark", mode: str = "audio", parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -212,6 +216,7 @@ class MediaPreviewPanel(QWidget):
         self._last_url = ""
         self._state = "empty"  # "empty" | "loading" | "error" | "single" | "playlist"
         self._error_message = ""
+        self._error_needs_cookie_guide = False
         self._thumb_worker: Optional[ThumbnailFetchWorker] = None
         self._thumb_cache: dict[str, QPixmap] = {}
         self._active_thumb_url = ""
@@ -278,7 +283,11 @@ class MediaPreviewPanel(QWidget):
         if self._state == "loading":
             self.set_loading(self._last_url)
         elif self._state == "error":
-            self.set_error(self._error_message, self._last_url)
+            self.set_error(
+                self._error_message,
+                self._last_url,
+                needs_cookie_guide=self._error_needs_cookie_guide,
+            )
         elif self._state in ("single", "playlist"):
             self._rerender_current()
         else:
@@ -349,10 +358,11 @@ class MediaPreviewPanel(QWidget):
         self._content_layout.addStretch()
         self._scroll.verticalScrollBar().setValue(0)
 
-    def set_error(self, message: str, url: str = "") -> None:
+    def set_error(self, message: str, url: str = "", needs_cookie_guide: bool = False) -> None:
         self._stop_animations()
         self._cancel_thumb_worker()
         self._error_message = message
+        self._error_needs_cookie_guide = bool(needs_cookie_guide)
         if url:
             self._last_url = url
         self._state = "error"
@@ -387,13 +397,26 @@ class MediaPreviewPanel(QWidget):
         retry_btn.setIcon(get_icon("refresh", "#ffffff", 16))
         retry_btn.clicked.connect(lambda: self.retry_requested.emit(self._last_url))
         retry_btn.setEnabled(bool(self._last_url))
+        btn_row.addWidget(retry_btn)
+
+        if self._error_needs_cookie_guide:
+            guide_btn = QPushButton(tr("preview.btn_cookie_guide"), card)
+            guide_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            guide_btn.setIcon(get_icon("help", theme_icon_color(self._theme), 16))
+            guide_btn.clicked.connect(self.cookie_guide_requested.emit)
+            btn_row.addWidget(guide_btn)
+
+            open_cookie_btn = QPushButton(tr("preview.btn_open_cookie_settings"), card)
+            open_cookie_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            open_cookie_btn.setIcon(get_icon("settings", theme_icon_color(self._theme), 16))
+            open_cookie_btn.clicked.connect(self.open_cookie_settings_requested.emit)
+            btn_row.addWidget(open_cookie_btn)
 
         home_btn = QPushButton(tr("preview.back_home"), card)
         home_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         home_btn.setIcon(get_icon("home", theme_icon_color(self._theme), 16))
         home_btn.clicked.connect(self.back_to_home_requested.emit)
 
-        btn_row.addWidget(retry_btn)
         btn_row.addWidget(home_btn)
         btn_row.addStretch()
 
@@ -683,7 +706,7 @@ class MediaPreviewPanel(QWidget):
         info_title.setObjectName("previewSectionTitle")
         copy_url_btn = QPushButton(tr("preview.copy_url"), info_card)
         copy_url_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        copy_url_btn.clicked.connect(lambda: QApplication.clipboard().setText(track.source_url))
+        copy_url_btn.clicked.connect(lambda _c=False, u=track.source_url: self._copy_source_url(u))
         info_header.addWidget(info_title)
         info_header.addStretch()
         info_header.addWidget(copy_url_btn)
@@ -841,10 +864,9 @@ class MediaPreviewPanel(QWidget):
 
             info_col = QVBoxLayout()
             info_col.setSpacing(2)
-            t_lbl = QLabel(track.title, row)
+            t_lbl = ElidedLabel(track.title, row)
             t_lbl.setObjectName("previewPlaylistTitle")
-            t_lbl.setWordWrap(False)
-            sub_lbl = QLabel(track.artist or "—", row)
+            sub_lbl = ElidedLabel(track.artist or "—", row)
             sub_lbl.setObjectName("mutedLabel")
             info_col.addWidget(t_lbl)
             info_col.addWidget(sub_lbl)
@@ -860,13 +882,13 @@ class MediaPreviewPanel(QWidget):
                 row,
             )
             dur_lbl.setObjectName("mutedLabel")
-            dur_lbl.setFixedWidth(56)
+            dur_lbl.setMinimumWidth(58)
             dur_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
             est = self._estimate_size_for_track(track)
             size_lbl = QLabel(format_file_size(est) if est else "—", row)
             size_lbl.setObjectName("mutedLabel")
-            size_lbl.setFixedWidth(74)
+            size_lbl.setMinimumWidth(82)
             size_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
             one_btn = QPushButton(row)
@@ -977,6 +999,10 @@ class MediaPreviewPanel(QWidget):
             )
             self._playlist_dl_sel_btn.setEnabled(selected_count > 0)
 
+    def _copy_source_url(self, url: str) -> None:
+        self.url_copied.emit(url)
+        QApplication.clipboard().setText(url)
+
     def _on_playlist_item_action(self, track: TrackInfo) -> None:
         if track.video_id in self._downloaded_ids:
             self.play_requested.emit(track.video_id)
@@ -1075,6 +1101,8 @@ class MediaPreviewPanel(QWidget):
             item = self._content_layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.hide()
+                widget.setParent(None)
                 widget.deleteLater()
 
     def cleanup(self) -> None:

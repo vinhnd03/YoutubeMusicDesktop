@@ -59,9 +59,9 @@ def test_size_and_format_helpers() -> None:
 
     assert format_file_size(512_000) == "~500 KB"
     assert format_file_size(5 * 1024 * 1024) == "~5.0 MB"
-    assert format_file_size(None) == "Đang tính..."
-    assert format_view_count(1_500_000) == "1.5M lượt xem"
-    assert format_view_count(24_300) == "24.3K lượt xem"
+    assert format_file_size(None) == "Calculating..."
+    assert format_view_count(1_500_000) == "1.5M views"
+    assert format_view_count(24_300) == "24.3K views"
     assert format_upload_date("20250318") == "18/03/2025"
 
 

@@ -70,6 +70,7 @@ class HistoryTable(QWidget):
     bulk_redownload_requested = pyqtSignal(list)
     bulk_delete_requested = pyqtSignal(list)
     add_to_playlist_requested = pyqtSignal(list)  # list[str] audio video_ids
+    edit_metadata_requested = pyqtSignal(str)  # video_id
 
     def __init__(self, theme: str = "dark", parent=None) -> None:
         super().__init__(parent)
@@ -161,22 +162,22 @@ class HistoryTable(QWidget):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setShowGrid(False)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(44)
+        self.table.verticalHeader().setDefaultSectionSize(46)
 
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(_COL_CHECK, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_CHECK, 36)
+        self.table.setColumnWidth(_COL_CHECK, 38)
         header.setSectionResizeMode(_COL_TITLE, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(_COL_ARTIST, QHeaderView.ResizeMode.Interactive)
         self.table.setColumnWidth(_COL_ARTIST, 180)
         header.setSectionResizeMode(_COL_DURATION, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_DURATION, 80)
+        self.table.setColumnWidth(_COL_DURATION, 84)
         header.setSectionResizeMode(_COL_BITRATE, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_BITRATE, 108)
+        self.table.setColumnWidth(_COL_BITRATE, 118)
         header.setSectionResizeMode(_COL_SIZE, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_SIZE, 90)
+        self.table.setColumnWidth(_COL_SIZE, 92)
         header.setSectionResizeMode(_COL_ACTIONS, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_ACTIONS, 190)
+        self.table.setColumnWidth(_COL_ACTIONS, 218)
 
         self.table.itemChanged.connect(self._on_item_changed)
         self.table.itemSelectionChanged.connect(self._refresh_selection_ui)
@@ -433,6 +434,10 @@ class HistoryTable(QWidget):
             pl_btn = _make_icon_button("playlist", tr("history.action_playlist"), fg, parent=container)
             pl_btn.clicked.connect(lambda _=False, v=vid: self.add_to_playlist_requested.emit([v]))
             row_layout.addWidget(pl_btn)
+
+        edit_btn = _make_icon_button("edit", tr("meta.action_edit"), fg, parent=container)
+        edit_btn.clicked.connect(lambda _=False, v=vid: self.edit_metadata_requested.emit(v))
+        row_layout.addWidget(edit_btn)
 
         open_btn = _make_icon_button("folder", tr("common.open_file_folder"), fg, parent=container)
         open_btn.clicked.connect(lambda _=False, p=rec.file_path: self.open_folder_requested.emit(p))

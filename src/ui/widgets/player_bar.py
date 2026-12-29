@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
 from src.core.models import VALID_REPEAT_MODES, TrackInfo
 from src.i18n import tr
 from src.ui.icons import get_icon, theme_icon_color
+from src.ui.widgets.controls import ElidedLabel
 from src.utils.paths import get_resource_path
 
 
@@ -108,6 +109,7 @@ class PlayerBar(QFrame):
     seek_requested = pyqtSignal(int)
     volume_changed = pyqtSignal(int)
     open_now_playing_requested = pyqtSignal()
+    mini_player_requested = pyqtSignal()
 
     def __init__(
         self,
@@ -150,15 +152,17 @@ class PlayerBar(QFrame):
 
         text_layout = QVBoxLayout()
         text_layout.setSpacing(2)
-        self.title_label = QLabel(tr("player.no_track"), self)
+        self.title_label = ElidedLabel(tr("player.no_track"), self)
         self.title_label.setObjectName("trackTitleLabel")
+        self.title_label.setMinimumWidth(140)
         self.title_label.setMaximumWidth(280)
         self.title_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.title_label.setToolTip(tr("player.open_now_playing"))
         self.title_label.mousePressEvent = self._on_cover_clicked
 
-        self.artist_label = QLabel(tr("player.empty_subtitle"), self)
+        self.artist_label = ElidedLabel(tr("player.empty_subtitle"), self)
         self.artist_label.setObjectName("mutedLabel")
+        self.artist_label.setMinimumWidth(140)
         self.artist_label.setMaximumWidth(280)
 
         text_layout.addStretch()
@@ -284,11 +288,21 @@ class PlayerBar(QFrame):
 
         self.volume_value_label = QLabel(f"{self.volume_slider.value()}%", self)
         self.volume_value_label.setObjectName("mutedLabel")
-        self.volume_value_label.setMinimumWidth(34)
+        self.volume_value_label.setMinimumWidth(38)
+
+        self.mini_player_button = QPushButton(self)
+        self.mini_player_button.setObjectName("iconButton")
+        self.mini_player_button.setFixedSize(34, 34)
+        self.mini_player_button.setIconSize(QSize(17, 17))
+        self.mini_player_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mini_player_button.setToolTip(tr("mini.open_tip"))
+        self.mini_player_button.setAccessibleName(tr("mini.open_tip"))
+        self.mini_player_button.clicked.connect(self.mini_player_requested.emit)
 
         volume_layout.addWidget(self.mute_button)
         volume_layout.addWidget(self.volume_slider)
         volume_layout.addWidget(self.volume_value_label)
+        volume_layout.addWidget(self.mini_player_button)
 
         root.addWidget(info_container)
         root.addLayout(center_layout, stretch=1)
@@ -322,6 +336,8 @@ class PlayerBar(QFrame):
         self.seek_slider.setToolTip(tr("player.seek_tip"))
         self.mute_button.setAccessibleName(tr("player.volume_acc"))
         self.volume_slider.setToolTip(tr("player.volume_tip"))
+        self.mini_player_button.setToolTip(tr("mini.open_tip"))
+        self.mini_player_button.setAccessibleName(tr("mini.open_tip"))
         if self._current_track is None:
             self.title_label.setText(tr("player.no_track"))
             self.title_label.setToolTip(tr("player.open_now_playing"))
@@ -339,6 +355,7 @@ class PlayerBar(QFrame):
         self.prev_button.setIcon(get_icon("prev", fg, 17))
         self.next_button.setIcon(get_icon("next", fg, 17))
         self.stop_button.setIcon(get_icon("stop", fg, 16))
+        self.mini_player_button.setIcon(get_icon("mini_player", fg, 17))
         self._refresh_play_icon()
         self._refresh_volume_icon()
         self._refresh_shuffle_ui()

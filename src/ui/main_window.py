@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Optional
 
 from PyQt6.QtCore import QEasingCurve, QParallelAnimationGroup, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QVariantAnimation
-from PyQt6.QtGui import QAction, QCloseEvent, QColor, QKeySequence, QLinearGradient, QPainter, QPaintEvent, QPalette, QPen, QResizeEvent, QShortcut, QShowEvent
+from PyQt6.QtGui import QAction, QCloseEvent, QColor, QIcon, QKeySequence, QLinearGradient, QPainter, QPaintEvent, QPalette, QPen, QResizeEvent, QShortcut, QShowEvent
+from PyQt6.QtMultimedia import QMediaPlayer
 from PyQt6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -24,10 +25,16 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from src import APP_VERSION
 from src.core.cache_service import CacheService
+from src.core.clipboard_watcher import ClipboardWatcher
 from src.core.config_manager import ConfigManager
-from src.core.downloader import MetadataWorker, detect_js_runtimes
-from src.core.local_library import LocalMediaItem, LocalScanWorker, build_local_media_item
+from src.core.downloader import ClassifiedError, MetadataWorker, detect_js_runtimes
+from src.core.global_hotkeys import GlobalHotkeyManager
+from src.core.local_library import LocalMediaItem, LocalScanWorker, build_local_media_item, normalize_local_path
+from src.core.loudness_service import LoudnessScanWorker, compute_gain_factor
+from src.core.lyrics_service import LyricsDocument, LyricsWorker
+from src.core.metadata_editor import read_editable_metadata, write_editable_metadata
 from src.core.models import (
     LOCAL_AUDIO_EXTENSIONS,
     VALID_REPEAT_MODES,
@@ -39,28 +46,36 @@ from src.core.models import (
 from src.core.player import AudioPlayer
 from src.core.queue_manager import QueueManager
 from src.core.shuffle import ShuffleCycle
+from src.core.sleep_timer import MAX_SLEEP_MINUTES, MIN_SLEEP_MINUTES, SleepTimerController
 from src.database.download_repo import DownloadRepository
 from src.database.playlist_repo import PlaylistRepository
+from src.database.state_repo import LastPlaybackSession, StateRepository
 from src.i18n import set_language, tr
 from src.ui.icons import get_icon, theme_icon_color
+from src.ui.widgets.clipboard_banner import ClipboardBanner
+from src.ui.widgets.cookie_guide_dialog import CookieGuideDialog
+from src.ui.widgets.edit_metadata_dialog import EditMetadataDialog
+from src.ui.widgets.eq_dialog import EqDialog
 from src.ui.widgets.history_table import HistoryTable
 from src.ui.widgets.local_music_panel import LocalMusicPanel
 from src.ui.widgets.media_preview_panel import MediaPreviewPanel
+from src.ui.widgets.mini_player import MiniPlayerWindow
 from src.ui.widgets.now_playing_panel import NowPlayingPanel
 from src.ui.widgets.player_bar import PlayerBar
 from src.ui.widgets.playlist_panel import PlaylistPanel
 from src.ui.widgets.queue_panel import QueuePanel
 from src.ui.widgets.settings_dialog import SettingsDialog
+from src.ui.widgets.tray_controller import TrayController
 from src.ui.widgets.url_input_bar import UrlInputBar
 from src.ui.widgets.welcome_overlay import WelcomeOverlay
 from src.utils.file_ops import send_to_recycle_bin
-from src.utils.paths import get_ffmpeg_path, get_resource_path, get_style_path
+from src.utils.paths import get_ffmpeg_path, get_lyrics_cache_dir, get_resource_path, get_style_path
 
 logger = logging.getLogger("yt_music.ui")
 
 _LANDING_MAX_BAR_WIDTH = 740
-_HERO_FULL_HEIGHT = 132
-_NAV_ROW_FULL_HEIGHT = 50
+_HERO_FULL_HEIGHT = 148
+_NAV_ROW_FULL_HEIGHT = 54
 _TRANSITION_MS = 380
 
 
@@ -172,9 +187,12 @@ class MainWindow(QMainWindow):
         playlist_repo: Optional[PlaylistRepository] = None,
     ) -> None:
         super().__init__()
-        self.setWindowTitle("YouTube Music Desktop")
-        self.resize(1040, 680)
-        self.setMinimumSize(820, 520)
+        self.setWindowTitle(tr("app.title"))
+        icon_path = get_resource_path("app_icon.ico")
+        if icon_path.is_file():
+            self.setWindowIcon(QIcon(str(icon_path)))
+        self.resize(1080, 700)
+        self.setMinimumSize(880, 640)
 
         self._app_data_dir = app_data_dir
         self._config_manager = config_manager
@@ -182,10 +200,16 @@ class MainWindow(QMainWindow):
         set_language(config.language)
         self._repo = repo
         self._playlist_repo = playlist_repo or PlaylistRepository(repo.db_path)
+        self._state_repo = StateRepository(repo.db_path)
         self._cache = CacheService(repo)
         self._metadata_worker: Optional[MetadataWorker] = None
         self._local_scan_worker: Optional[LocalScanWorker] = None
         self._playlist_scan_worker: Optional[LocalScanWorker] = None
+        self._loudness_worker: Optional[LoudnessScanWorker] = None
+        self._lyrics_worker: Optional[LyricsWorker] = None
+        self._detached_workers: list[object] = []
+        self._last_error_needs_cookie_guide = False
+        self._current_measured_lufs: Optional[float] = None
         self._playlist_scan_target_id: Optional[int] = None
         self._active_playlist_id: Optional[int] = None
         self._playing_playlist_id: Optional[int] = None
@@ -197,6 +221,8 @@ class MainWindow(QMainWindow):
         self._view_mode = "landing"  # "landing" | "results"
         self._transition_group: Optional[QParallelAnimationGroup] = None
         self._welcome_pending = bool(show_welcome)
+        self._force_quit = False
+        self._shutdown_done = False
 
         # Debounce config.json disk writes while dragging the volume slider.
         self._volume_save_timer = QTimer(self)
@@ -204,10 +230,24 @@ class MainWindow(QMainWindow):
         self._volume_save_timer.setInterval(300)
         self._volume_save_timer.timeout.connect(lambda: self._config_manager.save(self._config))
 
+        # Periodically persist playback position (every 5s while actively playing).
+        self._position_save_timer = QTimer(self)
+        self._position_save_timer.setInterval(5000)
+        self._position_save_timer.timeout.connect(self._on_position_save_tick)
+
+        self._sleep_timer = SleepTimerController(parent=self)
+        self._clipboard_watcher = ClipboardWatcher(enabled=config.clipboard_monitor_enabled, parent=self)
+        self._hotkeys = GlobalHotkeyManager(parent=self)
+
         self._player = AudioPlayer(
             initial_volume=config.volume,
             initial_output_device_id=config.audio_output_device_id,
             parent=self,
+        )
+        self._player.set_eq_settings(
+            enabled=config.eq_enabled,
+            bands_db=config.eq_bands_db,
+            ffmpeg_custom_path=config.ffmpeg_custom_path,
         )
         self._queue = QueueManager(
             cache=self._cache,
@@ -216,16 +256,25 @@ class MainWindow(QMainWindow):
             output_dir_provider=lambda: self._config.resolve_download_dir(self._app_data_dir),
             video_output_dir_provider=lambda: self._config.resolve_video_download_dir(self._app_data_dir),
             release_file_callback=self._player.release_if_active,
+            app_data_dir=self._app_data_dir,
             parent=self,
         )
 
         self._build_ui()
+        self._player.set_video_output(self._now_playing_panel.video_stage.video_widget)
+        self._now_playing_panel.stop_local_sleep_timer()
         self._connect_signals()
         self._setup_shortcuts()
+        if config.global_hotkeys_enabled:
+            self._hotkeys.register_all()
+        app_inst = QApplication.instance()
+        if isinstance(app_inst, QApplication):
+            app_inst.commitDataRequest.connect(lambda _mgr: self._mark_force_quit_and_save())
         self._refresh_history()
         self._refresh_playlists()
         self._autoload_local_folder()
         self._apply_landing_layout_instant()
+        self._restore_last_session()
         missing_tools: list[str] = []
         if get_ffmpeg_path(self._config.ffmpeg_custom_path) is None:
             missing_tools.append("FFmpeg (ffmpeg.exe)")
@@ -301,7 +350,7 @@ class MainWindow(QMainWindow):
         nav_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self._chip_queue = self._make_landing_chip(tr("tab.queue"), "queue")
-        self._chip_history = self._make_landing_chip(tr("tab.history_plain"), "history")
+        self._chip_history = self._make_landing_chip(tr("tab.history"), "history")
         self._chip_local = self._make_landing_chip(tr("tab.local"), "folder")
         self._chip_playlist = self._make_landing_chip(tr("tab.playlist"), "playlist")
         nav_layout.addWidget(self._chip_queue)
@@ -317,6 +366,8 @@ class MainWindow(QMainWindow):
 
         self._tabs = QTabWidget(self._results_container)
         self._tabs.setDocumentMode(False)
+        self._tabs.setUsesScrollButtons(True)
+        self._tabs.setElideMode(Qt.TextElideMode.ElideNone)
         self._preview_panel = MediaPreviewPanel(
             theme=self._config.theme,
             mode=self._config.download_mode,
@@ -355,9 +406,12 @@ class MainWindow(QMainWindow):
         # Keep PlayerBar hidden at Landing Page until a track actually starts playing.
         self._player_bar.hide()
 
+        self._clipboard_banner = ClipboardBanner(central)
+
         self._root_layout.addWidget(self._top_spacer)
         self._root_layout.addWidget(self._hero_header)
         self._root_layout.addWidget(self._url_bar_wrapper)
+        self._root_layout.addWidget(self._clipboard_banner)
         self._root_layout.addWidget(self._landing_nav_row)
         self._root_layout.addWidget(self._results_container, stretch=1)
         self._root_layout.addWidget(self._bottom_spacer, stretch=1)
@@ -366,6 +420,14 @@ class MainWindow(QMainWindow):
 
         self._status_bar = QStatusBar(self)
         self.setStatusBar(self._status_bar)
+
+        self._mini_player = MiniPlayerWindow(
+            theme=self._config.theme,
+            always_on_top=self._config.mini_player_always_on_top,
+        )
+        self._mini_player.update_volume(self._config.volume)
+        self._tray = TrayController(parent=self)
+        self._tray.update_window_visible(True)
 
         self._welcome_overlay = WelcomeOverlay(theme=self._config.theme, parent=self)
         self._welcome_overlay.finished.connect(self._on_welcome_finished)
@@ -667,6 +729,13 @@ class MainWindow(QMainWindow):
         self._preview_panel.play_requested.connect(self._play_preview_downloaded_item)
         self._preview_panel.retry_requested.connect(self._on_url_submitted)
         self._preview_panel.back_to_home_requested.connect(lambda: self._transition_to_landing(animate=True))
+        self._preview_panel.cookie_guide_requested.connect(self._open_cookie_guide)
+        self._preview_panel.open_cookie_settings_requested.connect(lambda: self._open_settings(focus_cookies=True))
+        self._preview_panel.url_copied.connect(self._clipboard_watcher.suppress_url)
+
+        # Clipboard watcher & banner
+        self._clipboard_watcher.youtube_url_detected.connect(self._on_clipboard_youtube_url)
+        self._clipboard_banner.preview_requested.connect(self._on_url_submitted)
 
         # Queue Manager -> UI
         self._queue.queue_changed.connect(self._on_queue_changed)
@@ -702,6 +771,7 @@ class MainWindow(QMainWindow):
         self._history_table.bulk_redownload_requested.connect(self._redownload_many_by_video_ids)
         self._history_table.bulk_delete_requested.connect(self._delete_many_by_video_ids)
         self._history_table.add_to_playlist_requested.connect(self._on_add_history_videos_to_playlist)
+        self._history_table.edit_metadata_requested.connect(self._edit_history_metadata)
 
         # Hide bottom PlayerBar while on the dedicated Now Playing tab to avoid duplicate controls.
         self._tabs.currentChanged.connect(lambda _idx: self._sync_player_bar_visibility())
@@ -715,6 +785,7 @@ class MainWindow(QMainWindow):
         self._local_panel.delete_requested.connect(self._delete_local_file)
         self._local_panel.bulk_delete_requested.connect(self._delete_many_local_files)
         self._local_panel.add_to_playlist_requested.connect(self._on_add_local_paths_to_playlist)
+        self._local_panel.edit_metadata_requested.connect(self._edit_local_metadata)
 
         # Playlist Panel -> Actions
         self._playlist_panel.create_playlist_requested.connect(self._create_playlist_dialog)
@@ -729,6 +800,7 @@ class MainWindow(QMainWindow):
         self._playlist_panel.open_file_folder_requested.connect(self._open_file_folder)
         self._playlist_panel.remove_items_requested.connect(self._remove_playlist_items)
         self._playlist_panel.reorder_items_requested.connect(self._reorder_playlist_items)
+        self._playlist_panel.edit_metadata_requested.connect(self._edit_playlist_metadata)
 
         # Player <-> PlayerBar
         self._player_bar.play_pause_clicked.connect(self._player.toggle_play_pause)
@@ -742,6 +814,7 @@ class MainWindow(QMainWindow):
         self._player_bar.open_now_playing_requested.connect(
             lambda: self._transition_to_results(self._now_playing_panel, animate=True)
         )
+        self._player_bar.mini_player_requested.connect(self._open_mini_player)
 
         # Now Playing Panel <-> Player
         self._now_playing_panel.play_pause_clicked.connect(self._player.toggle_play_pause)
@@ -755,16 +828,54 @@ class MainWindow(QMainWindow):
         self._now_playing_panel.playback_rate_changed.connect(self._player.set_playback_rate)
         self._now_playing_panel.open_folder_requested.connect(self._open_file_folder)
         self._now_playing_panel.playlist_track_selected.connect(self._on_now_playing_track_selected)
+        self._now_playing_panel.mini_player_requested.connect(self._open_mini_player)
+        self._now_playing_panel.eq_requested.connect(self._open_eq_dialog)
+        self._now_playing_panel.edit_metadata_requested.connect(self._edit_current_metadata)
+        self._now_playing_panel.open_video_external_requested.connect(lambda p: self._open_media_externally(Path(p)))
+        self._now_playing_panel.sleep_minutes_requested.connect(self._set_sleep_minutes)
+        self._now_playing_panel.sleep_custom_requested.connect(self._prompt_custom_sleep_timer)
+        self._now_playing_panel.lyrics_refresh_requested.connect(lambda: self._start_lyrics_fetch(force=True))
+        self._now_playing_panel.lyrics_manual_loaded.connect(self._on_manual_lyrics_loaded)
+
+        # Mini Player <-> Player / MainWindow
+        self._mini_player.play_pause_clicked.connect(self._player.toggle_play_pause)
+        self._mini_player.prev_clicked.connect(lambda: self._play_relative_track(-1))
+        self._mini_player.next_clicked.connect(lambda: self._play_relative_track(1))
+        self._mini_player.seek_requested.connect(self._player.seek)
+        self._mini_player.mute_clicked.connect(self._player_bar.toggle_mute)
+        self._mini_player.expand_requested.connect(self._expand_from_mini_player)
+        self._mini_player.hide_requested.connect(self._hide_mini_player)
+        self._mini_player.always_on_top_toggled.connect(self._on_mini_always_on_top_toggled)
+        self._mini_player.position_moved.connect(self._on_mini_position_moved)
+
+        # Sleep Timer Controller
+        self._sleep_timer.remaining_changed.connect(self._now_playing_panel.update_sleep_remaining)
+        self._sleep_timer.remaining_changed.connect(self._mini_player.update_sleep_remaining)
+        self._sleep_timer.expired.connect(self._on_sleep_timer_expired)
+
+        # System Tray
+        self._tray.toggle_window_requested.connect(self._toggle_window_from_tray)
+        self._tray.mini_player_requested.connect(self._open_mini_player)
+        self._tray.play_pause_requested.connect(self._player.toggle_play_pause)
+        self._tray.next_requested.connect(lambda: self._play_relative_track(1))
+        self._tray.prev_requested.connect(lambda: self._play_relative_track(-1))
+        self._tray.sleep_minutes_requested.connect(self._set_sleep_minutes)
+        self._tray.sleep_custom_requested.connect(self._prompt_custom_sleep_timer)
+        self._tray.quit_requested.connect(self.quit_app)
+
+        # Global Win32 Hotkeys
+        self._hotkeys.action_triggered.connect(self._on_global_hotkey_action)
 
         self._player.position_changed.connect(self._player_bar.update_position)
         self._player.position_changed.connect(self._now_playing_panel.update_position)
+        self._player.position_changed.connect(self._mini_player.update_position)
         self._player.duration_changed.connect(self._player_bar.update_duration)
         self._player.duration_changed.connect(self._now_playing_panel.update_duration)
-        self._player.playback_state_changed.connect(self._player_bar.update_playback_state)
-        self._player.playback_state_changed.connect(self._now_playing_panel.update_playback_state)
+        self._player.duration_changed.connect(self._mini_player.update_duration)
+        self._player.playback_state_changed.connect(self._on_playback_state_changed)
         self._player.track_changed.connect(self._on_player_track_changed)
         self._player.track_ended.connect(self._on_track_ended)
-        self._player.error_occurred.connect(self._show_error_toast)
+        self._player.error_occurred.connect(self._on_player_error)
 
     def _setup_shortcuts(self) -> None:
         focus_action = QAction(self)
@@ -880,8 +991,9 @@ class MainWindow(QMainWindow):
         self._transition_to_results(self._preview_panel, animate=True)
         self._status_bar.showMessage(tr("status.fetching_metadata"))
 
-        self._metadata_worker = MetadataWorker(cleaned, self._config, parent=self)
+        self._metadata_worker = MetadataWorker(cleaned, self._config, app_data_dir=self._app_data_dir, parent=self)
         self._metadata_worker.metadata_ready.connect(self._on_metadata_ready)
+        self._metadata_worker.error_classified.connect(self._on_metadata_error_classified)
         self._metadata_worker.error_occurred.connect(self._on_metadata_error)
         self._metadata_worker.finished.connect(self._on_metadata_worker_done)
         self._metadata_worker.start()
@@ -944,9 +1056,17 @@ class MainWindow(QMainWindow):
             )
         self._queue.enqueue_tracks(tracks, play_first=should_auto_play)
 
+    def _on_metadata_error_classified(self, classified: ClassifiedError) -> None:
+        self._last_error_needs_cookie_guide = bool(classified.needs_cookie_guide)
+
     def _on_metadata_error(self, message: str) -> None:
         self._show_error_toast(message)
-        self._preview_panel.set_error(message, self._last_submitted_url)
+        self._preview_panel.set_error(
+            message,
+            self._last_submitted_url,
+            needs_cookie_guide=self._last_error_needs_cookie_guide,
+        )
+        self._last_error_needs_cookie_guide = False
         self._transition_to_results(self._preview_panel, animate=True)
 
     def _on_metadata_worker_done(self) -> None:
@@ -961,18 +1081,60 @@ class MainWindow(QMainWindow):
 
     def _on_track_ready_to_play(self, track: TrackInfo, file_path: str) -> None:
         path = Path(file_path)
-        if track.media_type in ("video", "image"):
+        if track.media_type == "image":
             self._open_media_externally(path)
             return
-        if self._playback_context == "queue" or not self._playback_playlist:
+        if track.media_type == "video" and not self._config.play_videos_in_app:
+            self._open_media_externally(path)
+            return
+        if track.media_type == "audio" and (self._playback_context == "queue" or not self._playback_playlist):
             self._set_playback_context("queue", self._queue.get_ready_tracks(media_type="audio"))
         if self._player.load_and_play(path, track):
             self._shuffle_cycle.mark_played(track.video_id)
-            self._sync_player_bar_visibility()
-            self._player_bar.update_track(track, path)
-            self._now_playing_panel.update_track(track, path, source_context=self._playback_context)
-            self._now_playing_panel.set_playlist(self._get_active_audio_playlist())
+            self._sync_ui_for_loaded_track(track, path)
+            if track.media_type == "video":
+                self._transition_to_results(self._now_playing_panel, animate=True)
             self._status_bar.showMessage(tr("status.playing", title=track.title))
+
+    def _sync_ui_for_loaded_track(self, track: TrackInfo, path: Path) -> None:
+        self._sync_player_bar_visibility()
+        self._player_bar.update_track(track, path)
+        self._now_playing_panel.update_track(track, path, source_context=self._playback_context)
+        self._now_playing_panel.set_playlist(self._get_active_audio_playlist())
+        self._mini_player.update_track(track, path)
+        self._tray.update_track(track.title, track.artist)
+        self._current_measured_lufs = None
+        if track.media_type == "audio":
+            if self._config.loudness_norm_enabled:
+                self._start_loudness_scan(path)
+            else:
+                self._player.set_loudness_gain(1.0)
+            if self._config.lyrics_auto_fetch:
+                self._start_lyrics_fetch(force=False)
+            else:
+                self._now_playing_panel.lyrics_panel.set_empty(not_found=False)
+        else:
+            self._player.set_loudness_gain(1.0)
+            self._now_playing_panel.lyrics_panel.set_empty(not_found=False)
+
+    def _on_playback_state_changed(self, state: QMediaPlayer.PlaybackState) -> None:
+        is_playing = state == QMediaPlayer.PlaybackState.PlayingState
+        self._player_bar.update_playback_state(state)
+        self._now_playing_panel.update_playback_state(state)
+        self._mini_player.update_playback_state(state)
+        self._tray.update_playing_state(is_playing)
+        if is_playing:
+            if not self._position_save_timer.isActive():
+                self._position_save_timer.start()
+        else:
+            self._position_save_timer.stop()
+            self._save_playback_session()
+
+    def _on_player_error(self, message: str) -> None:
+        self._show_error_toast(message)
+        current = self._player.current_track
+        if current is not None and current.media_type == "video":
+            self._now_playing_panel.video_stage.show_codec_error(message)
 
     def _on_player_track_changed(self, track: Optional[TrackInfo]) -> None:
         vid = track.video_id if track is not None else None
@@ -982,6 +1144,8 @@ class MainWindow(QMainWindow):
         self._playlist_panel.mark_playing(vid)
         if track is None:
             self._now_playing_panel.update_track(None)
+            self._mini_player.update_track(None)
+            self._tray.update_track("")
         self._sync_player_bar_visibility()
 
     def _set_playback_context(self, source: str, playlist: list[tuple[TrackInfo, str]]) -> None:
@@ -1036,12 +1200,10 @@ class MainWindow(QMainWindow):
         if not track.video_id.startswith("local:"):
             self._repo.record_play(track.video_id)
             self._refresh_history()
-        if self._player.load_and_play(Path(file_path), track):
+        path = Path(file_path)
+        if self._player.load_and_play(path, track):
             self._shuffle_cycle.mark_played(track.video_id)
-            self._sync_player_bar_visibility()
-            self._player_bar.update_track(track, Path(file_path))
-            self._now_playing_panel.update_track(track, Path(file_path), source_context=self._playback_context)
-            self._now_playing_panel.set_playlist(self._get_active_audio_playlist())
+            self._sync_ui_for_loaded_track(track, path)
             self._status_bar.showMessage(tr("status.playing", title=track.title))
 
     def _play_relative_track(self, direction: int, from_track_ended: bool = False) -> None:
@@ -1106,6 +1268,9 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, tr("dialog.file_path_title"), str(path))
 
     def _on_track_ended(self) -> None:
+        current = self._player.current_track
+        if current is not None and self._player.current_path is not None:
+            self._state_repo.save_position(current.video_id, str(self._player.current_path), 0, self._player.duration_ms())
         if self._config.repeat_mode == "one":
             self._play_relative_track(0, from_track_ended=True)
             return
@@ -1142,6 +1307,7 @@ class MainWindow(QMainWindow):
         self._config.volume = clamped
         self._player_bar.set_volume(clamped)
         self._now_playing_panel.set_volume(clamped)
+        self._mini_player.update_volume(clamped)
         self._volume_save_timer.start()
 
     def _on_search_changed(self, text: str) -> None:
@@ -1424,10 +1590,14 @@ class MainWindow(QMainWindow):
             )
             return
 
-        if item is not None and item.media_type in ("video", "image"):
+        if item is not None and item.media_type == "image":
             self._open_media_externally(target)
             return
-        if target.suffix.lower() in (".mp4", ".webp"):
+        if target.suffix.lower() == ".webp":
+            self._open_media_externally(target)
+            return
+        is_video = (item is not None and item.media_type == "video") or target.suffix.lower() == ".mp4"
+        if is_video and not self._config.play_videos_in_app:
             self._open_media_externally(target)
             return
 
@@ -1435,14 +1605,15 @@ class MainWindow(QMainWindow):
             video_id=f"local:{os.path.normcase(str(target.resolve()))}",
             source_url=target.resolve().as_uri(),
             title=target.stem,
-            media_type="audio",
+            media_type="video" if is_video else "audio",
         )
         local_audio = [
             (entry.to_track_info(), entry.path)
             for entry in self._local_panel.visible_items
             if entry.media_type == "audio"
         ]
-        self._set_playback_context("local", local_audio)
+        if not is_video:
+            self._set_playback_context("local", local_audio)
         self._on_track_ready_to_play(track, str(target.resolve()))
 
     def _delete_local_file(self, file_path: str) -> None:
@@ -1853,7 +2024,7 @@ class MainWindow(QMainWindow):
         self._hero_subtitle.setText(tr("landing.subtitle"))
         q_count = len(self._queue.tasks)
         self._chip_queue.setText(tr("tab.queue_count", count=q_count) if q_count else tr("tab.queue"))
-        self._chip_history.setText(tr("tab.history_plain"))
+        self._chip_history.setText(tr("tab.history"))
         self._chip_local.setText(tr("tab.local"))
         pl_count = len(self._playlist_repo.list_playlists())
         self._chip_playlist.setText(tr("tab.playlist_count", count=pl_count) if pl_count else tr("tab.playlist"))
@@ -1873,20 +2044,400 @@ class MainWindow(QMainWindow):
         self._local_panel.retranslate_ui()
         self._playlist_panel.retranslate_ui()
         self._player_bar.retranslate_ui()
+        self._clipboard_banner.retranslate_ui()
+        self._mini_player.retranslate_ui()
+        self._tray.retranslate_ui()
         self._welcome_overlay.update()
 
-    def _open_settings(self) -> None:
-        dialog = SettingsDialog(self._config, parent=self)
+    # --- Resume Session (#14) ---
+
+    def _on_position_save_tick(self) -> None:
+        if self._player.is_playing:
+            self._save_playback_session()
+
+    def _save_playback_session(self) -> None:
+        if not self._config.resume_last_track:
+            return
+        track = self._player.current_track
+        path = self._player.current_path
+        if track is None or path is None:
+            return
+        pos_ms = self._player.position_ms()
+        dur_ms = self._player.duration_ms()
+        if dur_ms > 0 and pos_ms >= dur_ms - 3000:
+            pos_ms = 0
+        self._state_repo.save_position(track.video_id, str(path), pos_ms, dur_ms)
+        self._state_repo.save_last_session(
+            LastPlaybackSession(
+                track_key=track.video_id,
+                file_path=str(path),
+                title=track.title,
+                artist=track.artist,
+                media_type=track.media_type,
+                source_context=self._playback_context,
+                playlist_id=self._playing_playlist_id,
+                position_ms=pos_ms,
+                source_url=track.source_url,
+                thumbnail_url=track.thumbnail_url,
+                duration_sec=track.duration_sec,
+            )
+        )
+
+    def _restore_last_session(self) -> None:
+        if not self._config.resume_last_track:
+            return
+        last = self._state_repo.get_last_session()
+        if last is None:
+            return
+        target = Path(last.file_path)
+        if not target.is_file():
+            self._state_repo.clear_last_session()
+            return
+        track = TrackInfo(
+            video_id=last.track_key,
+            source_url=last.source_url or target.resolve().as_uri(),
+            title=last.title,
+            artist=last.artist,
+            duration_sec=last.duration_sec,
+            thumbnail_url=last.thumbnail_url,
+            media_type=last.media_type,
+        )
+        self._playback_context = last.source_context
+        self._playing_playlist_id = last.playlist_id
+        if self._player.load_paused_at(target, track, position_ms=last.position_ms):
+            self._sync_ui_for_loaded_track(track, target)
+
+    # --- Sleep Timer (#18) ---
+
+    def _set_sleep_minutes(self, minutes: int) -> None:
+        if minutes <= 0:
+            self._sleep_timer.cancel()
+        else:
+            self._sleep_timer.start_minutes(minutes)
+
+    def _prompt_custom_sleep_timer(self) -> None:
+        mins, ok = QInputDialog.getInt(
+            self,
+            tr("np.sleep_custom_title"),
+            tr("np.sleep_custom_label"),
+            value=20,
+            min=MIN_SLEEP_MINUTES,
+            max=MAX_SLEEP_MINUTES,
+        )
+        if not ok:
+            self._now_playing_panel.update_sleep_remaining(self._sleep_timer.remaining_sec)
+            return
+        self._sleep_timer.start_minutes(mins)
+        self._now_playing_panel.set_custom_sleep_label(mins)
+
+    def _on_sleep_timer_expired(self) -> None:
+        self._player.pause()
+        self._save_playback_session()
+
+    # --- Cookie Guide (#13) ---
+
+    def _open_cookie_guide(self) -> None:
+        dlg = CookieGuideDialog(theme=self._config.theme, parent=self)
+        if dlg.exec() and dlg.open_settings_requested:
+            self._open_settings(focus_cookies=True)
+
+    # --- Metadata Editor (#19) ---
+
+    def _edit_history_metadata(self, video_id: str) -> None:
+        rec = self._repo.get_by_video_id(video_id)
+        if rec is None:
+            return
+        self._edit_file_metadata(rec.file_path, video_id=rec.video_id, fallback_title=rec.title, fallback_artist=rec.artist)
+
+    def _edit_local_metadata(self, file_path: str) -> None:
+        self._edit_file_metadata(file_path)
+
+    def _edit_playlist_metadata(self, file_path: str) -> None:
+        self._edit_file_metadata(file_path)
+
+    def _edit_current_metadata(self, file_path: str) -> None:
+        cur = self._player.current_track
+        vid = cur.video_id if (cur is not None and not cur.video_id.startswith("local:")) else None
+        self._edit_file_metadata(
+            file_path,
+            video_id=vid,
+            fallback_title=cur.title if cur else "",
+            fallback_artist=cur.artist if cur else "",
+        )
+
+    def _edit_file_metadata(
+        self,
+        file_path: str,
+        video_id: Optional[str] = None,
+        fallback_title: str = "",
+        fallback_artist: str = "",
+    ) -> None:
+        target = Path(file_path)
+        if not target.is_file():
+            QMessageBox.warning(self, tr("dialog.file_missing_title"), str(target))
+            return
+        initial = read_editable_metadata(target, fallback_title=fallback_title, fallback_artist=fallback_artist)
+        dlg = EditMetadataDialog(target, initial, parent=self)
+        if not dlg.exec():
+            return
+        updated = dlg.metadata()
+
+        norm_target = normalize_local_path(target)
+        was_active = False
+        saved_pos = 0
+        was_playing = False
+        active_track = self._player.current_track
+        if self._player.current_path is not None and normalize_local_path(self._player.current_path) == norm_target:
+            was_active = True
+            saved_pos = self._player.position_ms()
+            was_playing = self._player.is_playing
+            self._player.release_if_active(target)
+
+        try:
+            write_editable_metadata(
+                target,
+                updated,
+                replace_cover=dlg.cover_modified,
+                remux_video=dlg.remux_video,
+                ffmpeg_custom_path=self._config.ffmpeg_custom_path,
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, tr("meta.title"), tr("meta.save_error", error=exc))
+            if was_active and active_track is not None:
+                if was_playing:
+                    self._player.load_and_play(target, active_track, start_position_ms=saved_pos)
+                else:
+                    self._player.load_paused_at(target, active_track, position_ms=saved_pos)
+            return
+
+        if video_id:
+            self._repo.update_metadata(video_id, updated.title, updated.artist)
+        self._playlist_repo.update_item_metadata_by_path(norm_target, updated.title, updated.artist)
+        self._refresh_history()
+        self._render_active_playlist()
+        if self._local_panel.current_folder:
+            self._refresh_local_folder()
+
+        if was_active and active_track is not None:
+            active_track.title = updated.title
+            active_track.artist = updated.artist
+            if was_playing:
+                self._player.load_and_play(target, active_track, start_position_ms=saved_pos)
+            else:
+                self._player.load_paused_at(target, active_track, position_ms=saved_pos)
+            self._sync_ui_for_loaded_track(active_track, target)
+
+        self._status_bar.showMessage(tr("meta.saved", title=updated.title))
+
+    # --- Clipboard Auto-Detect (#20) ---
+
+    def _on_clipboard_youtube_url(self, url: str) -> None:
+        if self._config.clipboard_auto_fetch:
+            self._on_url_submitted(url)
+            return
+        if self.isVisible():
+            self._clipboard_banner.show_url(url)
+        else:
+            self._tray.show_message(tr("clip.tray_title"), tr("clip.tray_msg", url=url), 6000)
+
+    # --- Mini Player & System Tray & Global Hotkeys (#11, #22) ---
+
+    def _open_mini_player(self) -> None:
+        self._mini_player.show_at(self._config.mini_player_pos_x, self._config.mini_player_pos_y)
+        self.hide()
+        self._tray.update_window_visible(False)
+
+    def _expand_from_mini_player(self) -> None:
+        self._mini_player.hide()
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        self._tray.update_window_visible(True)
+
+    def _hide_mini_player(self) -> None:
+        self._mini_player.hide()
+        if not self._config.minimize_to_tray_on_close or not self._tray.is_available:
+            self.showNormal()
+            self.raise_()
+            self._tray.update_window_visible(True)
+
+    def _on_mini_always_on_top_toggled(self, enabled: bool) -> None:
+        self._config.mini_player_always_on_top = bool(enabled)
+        self._config_manager.save(self._config)
+
+    def _on_mini_position_moved(self, x: int, y: int) -> None:
+        self._config.mini_player_pos_x = int(x)
+        self._config.mini_player_pos_y = int(y)
+        self._config_manager.save(self._config)
+
+    def _toggle_window_from_tray(self) -> None:
+        if self.isVisible() and not self.isMinimized():
+            self.hide()
+            self._tray.update_window_visible(False)
+        else:
+            self._mini_player.hide()
+            self.showNormal()
+            self.raise_()
+            self.activateWindow()
+            self._tray.update_window_visible(True)
+
+    def _on_global_hotkey_action(self, action: str) -> None:
+        if action == "play_pause":
+            self._player.toggle_play_pause()
+        elif action == "next":
+            self._play_relative_track(1)
+        elif action == "prev":
+            self._play_relative_track(-1)
+        elif action == "stop":
+            self._player.stop()
+
+    # --- Equalizer & Loudness Normalization (#21) ---
+
+    def _start_loudness_scan(self, file_path: Path) -> None:
+        if self._loudness_worker is not None and self._loudness_worker.isRunning():
+            return
+        self._loudness_worker = LoudnessScanWorker(
+            file_path,
+            state_repo=self._state_repo,
+            ffmpeg_custom_path=self._config.ffmpeg_custom_path,
+            parent=self,
+        )
+        self._loudness_worker.measured.connect(self._on_loudness_measured)
+        self._loudness_worker.finished.connect(self._cleanup_loudness_worker)
+        self._loudness_worker.start()
+
+    def _on_loudness_measured(self, file_key: str, integrated_lufs: float, _true_peak: float) -> None:
+        cur_path = self._player.current_path
+        if cur_path is None or normalize_local_path(cur_path) != file_key:
+            return
+        self._current_measured_lufs = integrated_lufs
+        if self._config.loudness_norm_enabled:
+            gain = compute_gain_factor(integrated_lufs, self._config.loudness_target_lufs)
+            self._player.set_loudness_gain(gain)
+
+    def _cleanup_loudness_worker(self) -> None:
+        if self._loudness_worker is not None:
+            self._loudness_worker.deleteLater()
+            self._loudness_worker = None
+
+    def _open_eq_dialog(self) -> None:
+        gain = (
+            compute_gain_factor(self._current_measured_lufs, self._config.loudness_target_lufs)
+            if self._current_measured_lufs is not None
+            else 1.0
+        )
+        dlg = EqDialog(
+            eq_enabled=self._config.eq_enabled,
+            eq_preset=self._config.eq_preset,
+            eq_bands_db=self._config.eq_bands_db,
+            loudness_enabled=self._config.loudness_norm_enabled,
+            target_lufs=self._config.loudness_target_lufs,
+            ffmpeg_custom_path=self._config.ffmpeg_custom_path,
+            measured_lufs=self._current_measured_lufs,
+            computed_gain=gain,
+            parent=self,
+        )
+        dlg.eq_changed.connect(self._on_eq_settings_changed)
+        dlg.loudness_changed.connect(self._on_loudness_settings_changed)
+        dlg.exec()
+
+    def _on_eq_settings_changed(self, enabled: bool, preset: str, bands_db: list[float]) -> None:
+        self._config.eq_enabled = bool(enabled)
+        self._config.eq_preset = preset
+        self._config.eq_bands_db = list(bands_db)
+        self._player.set_eq_settings(enabled, bands_db, ffmpeg_custom_path=self._config.ffmpeg_custom_path)
+        self._config_manager.save(self._config)
+
+    def _on_loudness_settings_changed(self, enabled: bool, target_lufs: float) -> None:
+        self._config.loudness_norm_enabled = bool(enabled)
+        self._config.loudness_target_lufs = float(target_lufs)
+        if not enabled:
+            self._player.set_loudness_gain(1.0)
+        elif self._current_measured_lufs is not None:
+            gain = compute_gain_factor(self._current_measured_lufs, target_lufs)
+            self._player.set_loudness_gain(gain)
+        elif self._player.current_path is not None:
+            self._start_loudness_scan(self._player.current_path)
+        self._config_manager.save(self._config)
+
+    # --- Lyrics (#24) ---
+
+    def _start_lyrics_fetch(self, force: bool = False) -> None:
+        track = self._player.current_track
+        if track is None or track.media_type != "audio":
+            return
+        if self._lyrics_worker is not None and self._lyrics_worker.isRunning():
+            return
+        self._now_playing_panel.lyrics_panel.set_loading()
+        self._lyrics_worker = LyricsWorker(
+            track=track,
+            media_path=self._player.current_path,
+            config=self._config,
+            app_data_dir=self._app_data_dir,
+            force_refresh=force,
+            parent=self,
+        )
+        self._lyrics_worker.lyrics_ready.connect(self._on_lyrics_ready)
+        self._lyrics_worker.finished.connect(self._cleanup_lyrics_worker)
+        self._lyrics_worker.start()
+
+    def _on_lyrics_ready(self, video_id: str, doc: Optional[LyricsDocument]) -> None:
+        cur = self._player.current_track
+        if cur is None or cur.video_id != video_id:
+            return
+        self._now_playing_panel.lyrics_panel.set_lyrics(doc)
+
+    def _on_manual_lyrics_loaded(self, doc: LyricsDocument) -> None:
+        cur = self._player.current_track
+        if cur is None:
+            return
+        import json
+        from src.core.lyrics_service import _cache_key
+
+        cache_file = get_lyrics_cache_dir(self._app_data_dir) / f"{_cache_key(cur)}.json"
+        try:
+            cache_file.write_text(json.dumps(doc.to_cache_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
+    def _cleanup_lyrics_worker(self) -> None:
+        if self._lyrics_worker is not None:
+            self._lyrics_worker.deleteLater()
+            self._lyrics_worker = None
+
+    def _open_settings(self, focus_cookies: bool = False) -> None:
+        dialog = SettingsDialog(
+            self._config,
+            parent=self,
+            app_data_dir=self._app_data_dir,
+            hotkey_statuses=self._hotkeys.statuses,
+            downloads_active=bool(self._queue._active_workers),
+        )
+        dialog.open_eq_requested.connect(self._open_eq_dialog)
+        if focus_cookies:
+            dialog.focus_cookies_section()
         if dialog.exec():
             new_config = dialog.to_config()
             theme_changed = new_config.theme != self._config.theme
             language_changed = new_config.language != self._config.language
             output_changed = new_config.audio_output_device_id != self._config.audio_output_device_id
+            hotkeys_changed = new_config.global_hotkeys_enabled != self._config.global_hotkeys_enabled
+            clip_changed = new_config.clipboard_monitor_enabled != self._config.clipboard_monitor_enabled
+            norm_changed = (
+                new_config.loudness_norm_enabled != self._config.loudness_norm_enabled
+                or new_config.loudness_target_lufs != self._config.loudness_target_lufs
+            )
             self._config = new_config
             self._config_manager.save(new_config)
             output_matched = True
             if output_changed:
                 output_matched = self._player.set_output_device(new_config.audio_output_device_id)
+            if hotkeys_changed:
+                self._hotkeys.set_enabled(new_config.global_hotkeys_enabled)
+            if clip_changed:
+                self._clipboard_watcher.set_enabled(new_config.clipboard_monitor_enabled)
+            if norm_changed:
+                self._on_loudness_settings_changed(new_config.loudness_norm_enabled, new_config.loudness_target_lufs)
             if language_changed:
                 set_language(new_config.language)
             self._preview_panel.set_config(new_config)
@@ -1911,6 +2462,7 @@ class MainWindow(QMainWindow):
                 self._local_panel.apply_icon_theme(new_config.theme)
                 self._playlist_panel.apply_icon_theme(new_config.theme)
                 self._player_bar.apply_icon_theme(new_config.theme)
+                self._mini_player.apply_icon_theme(new_config.theme)
             if language_changed:
                 self.retranslate_ui()
             if not output_matched:
@@ -1922,7 +2474,30 @@ class MainWindow(QMainWindow):
         logger.error("UI error: %s", message)
         self._status_bar.showMessage(tr("status.error_prefix", message=message), 10000)
 
-    def closeEvent(self, event: QCloseEvent) -> None:
+    def _mark_force_quit_and_save(self) -> None:
+        self._force_quit = True
+        self._save_playback_session()
+
+    def quit_app(self) -> None:
+        self._force_quit = True
+        self._perform_final_shutdown()
+        self.close()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
+
+    def _perform_final_shutdown(self) -> None:
+        if self._shutdown_done:
+            return
+        self._shutdown_done = True
+        self._position_save_timer.stop()
+        self._save_playback_session()
+        self._sleep_timer.cancel()
+        self._clipboard_watcher.stop()
+        self._hotkeys.unregister_all()
+        self._tray.hide()
+        self._mini_player.close()
+        self._mini_player.deleteLater()
         self._welcome_overlay.stop_immediately()
         if self._transition_group is not None:
             self._transition_group.stop()
@@ -1932,14 +2507,51 @@ class MainWindow(QMainWindow):
         if self._volume_save_timer.isActive():
             self._volume_save_timer.stop()
             self._config_manager.save(self._config)
+        self._player.set_video_output(None)
         self._player.stop_and_unload()
-        if self._metadata_worker is not None and self._metadata_worker.isRunning():
-            self._metadata_worker.wait(2000)
-        if self._local_scan_worker is not None and self._local_scan_worker.isRunning():
-            self._local_scan_worker.wait(2000)
-        if self._playlist_scan_worker is not None and self._playlist_scan_worker.isRunning():
-            self._playlist_scan_worker.wait(2000)
+        if self._lyrics_worker is not None and self._lyrics_worker.isRunning():
+            self._lyrics_worker.request_cancel()
+        for worker in (
+            self._metadata_worker,
+            self._local_scan_worker,
+            self._playlist_scan_worker,
+            self._loudness_worker,
+            self._lyrics_worker,
+        ):
+            if worker is not None and worker.isRunning():
+                if not worker.wait(1500):
+                    # Detach so Qt never destroys a still-running QThread during teardown.
+                    try:
+                        worker.setParent(None)  # type: ignore[union-attr]
+                    except Exception:
+                        pass
+                    self._detached_workers.append(worker)
         self._queue.shutdown(timeout_ms=3000)
+        self._state_repo.close()
         self._playlist_repo.close()
         self._repo.close()
+
+    def _should_minimize_to_tray(self, event: QCloseEvent) -> bool:
+        app = QApplication.instance()
+        closing_down = bool(app is not None and app.closingDown())
+        return (
+            not self._force_quit
+            and not closing_down
+            and event.spontaneous()
+            and self._config.minimize_to_tray_on_close
+            and self._tray.is_available
+        )
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._should_minimize_to_tray(event):
+            self._save_playback_session()
+            self.hide()
+            self._tray.update_window_visible(False)
+            if not self._config.tray_close_hint_shown:
+                self._config.tray_close_hint_shown = True
+                self._config_manager.save(self._config)
+                self._tray.show_message(tr("tray.hidden_title"), tr("tray.hidden_msg"), 5000)
+            event.ignore()
+            return
+        self._perform_final_shutdown()
         super().closeEvent(event)

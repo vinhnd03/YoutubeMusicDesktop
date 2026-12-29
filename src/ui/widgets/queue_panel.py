@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (
 from src.core.models import DownloadStatus, DownloadTask
 from src.i18n import tr
 from src.ui.icons import get_icon, theme_icon_color
-from src.ui.widgets.controls import NoWheelComboBox
+from src.ui.widgets.controls import ElidedLabel, NoWheelComboBox
 from src.ui.widgets.player_bar import format_duration_ms
 
 _STATUS_LABEL_KEYS = {
@@ -170,17 +170,15 @@ class _TitleCellWidget(QWidget):
         self.type_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.type_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
-        self.title_label = QLabel(self)
+        self.title_label = ElidedLabel("", self)
         self.title_label.setObjectName("queueRowTitle")
-        self.title_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
 
         top_row.addWidget(self.playing_dot)
         top_row.addWidget(self.type_badge)
         top_row.addWidget(self.title_label, stretch=1)
 
-        self.sub_label = QLabel(self)
+        self.sub_label = ElidedLabel("", self)
         self.sub_label.setObjectName("queueRowMeta")
-        self.sub_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
 
         root.addLayout(top_row)
         root.addWidget(self.sub_label)
@@ -320,14 +318,9 @@ class QueuePanel(QWidget):
         summary_root.addLayout(summary_top)
         summary_root.addWidget(self.overall_progress)
 
-        # 2) Filter chips + search toolbar
-        filter_row = QHBoxLayout()
-        filter_row.setSpacing(6)
-
-        self.select_all_cb = QCheckBox(tr("queue.select_all"), self)
-        self.select_all_cb.setToolTip(tr("queue.select_all_tip"))
-        self.select_all_cb.stateChanged.connect(self._on_select_all_changed)
-        filter_row.addWidget(self.select_all_cb)
+        # 2) Filter chips + search toolbar (2 compact rows so nothing clips at minimum window width)
+        filter_chips_row = QHBoxLayout()
+        filter_chips_row.setSpacing(6)
 
         self._filter_buttons: dict[str, QPushButton] = {}
         for key, label_key in _FILTER_GROUPS:
@@ -339,17 +332,26 @@ class QueuePanel(QWidget):
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda _checked, k=key: self._set_active_filter(k))
             self._filter_buttons[key] = btn
-            filter_row.addWidget(btn)
+            filter_chips_row.addWidget(btn)
+        filter_chips_row.addStretch()
+
+        filter_tools_row = QHBoxLayout()
+        filter_tools_row.setSpacing(8)
+
+        self.select_all_cb = QCheckBox(tr("queue.select_all"), self)
+        self.select_all_cb.setToolTip(tr("queue.select_all_tip"))
+        self.select_all_cb.stateChanged.connect(self._on_select_all_changed)
+        filter_tools_row.addWidget(self.select_all_cb)
 
         self.media_filter_combo = NoWheelComboBox(self)
-        self.media_filter_combo.setMinimumWidth(92)
+        self.media_filter_combo.setMinimumWidth(104)
         self.media_filter_combo.setToolTip(tr("common.media_filter_tooltip"))
         for val, label_key in _MEDIA_FILTER_OPTIONS:
             self.media_filter_combo.addItem(tr(label_key), val)
         self.media_filter_combo.currentIndexChanged.connect(self._on_media_filter_changed)
-        filter_row.addWidget(self.media_filter_combo)
+        filter_tools_row.addWidget(self.media_filter_combo)
 
-        filter_row.addStretch()
+        filter_tools_row.addStretch()
 
         self.search_icon_label = QLabel(self)
         self.search_icon_label.setFixedSize(18, 18)
@@ -357,12 +359,12 @@ class QueuePanel(QWidget):
         self.search_input = QLineEdit(self)
         self.search_input.setPlaceholderText(tr("queue.search_placeholder"))
         self.search_input.setClearButtonEnabled(True)
-        self.search_input.setMinimumWidth(140)
-        self.search_input.setMaximumWidth(220)
+        self.search_input.setMinimumWidth(200)
+        self.search_input.setMaximumWidth(320)
         self.search_input.textChanged.connect(lambda _text: self._search_timer.start())
 
-        filter_row.addWidget(self.search_icon_label)
-        filter_row.addWidget(self.search_input)
+        filter_tools_row.addWidget(self.search_icon_label)
+        filter_tools_row.addWidget(self.search_input, stretch=1)
 
         # 3) Contextual bulk action bar (appears only when >=1 row checked or highlighted)
         self._bulk_bar = QFrame(self)
@@ -449,20 +451,20 @@ class QueuePanel(QWidget):
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.setShowGrid(False)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(56)
+        self.table.verticalHeader().setDefaultSectionSize(60)
 
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(_COL_CHECK, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_CHECK, 36)
+        self.table.setColumnWidth(_COL_CHECK, 38)
         header.setSectionResizeMode(_COL_TITLE, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(_COL_STATUS, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_STATUS, 144)
+        self.table.setColumnWidth(_COL_STATUS, 158)
         header.setSectionResizeMode(_COL_PROGRESS, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_PROGRESS, 148)
+        self.table.setColumnWidth(_COL_PROGRESS, 154)
         header.setSectionResizeMode(_COL_SPEED, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_SPEED, 118)
+        self.table.setColumnWidth(_COL_SPEED, 124)
         header.setSectionResizeMode(_COL_ACTIONS, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_ACTIONS, 98)
+        self.table.setColumnWidth(_COL_ACTIONS, 108)
 
         self.table.itemChanged.connect(self._on_item_changed)
         self.table.itemSelectionChanged.connect(self._refresh_selection_ui)
@@ -473,7 +475,8 @@ class QueuePanel(QWidget):
         self._stack.addWidget(self.table)
 
         layout.addWidget(self._summary_card)
-        layout.addLayout(filter_row)
+        layout.addLayout(filter_chips_row)
+        layout.addLayout(filter_tools_row)
         layout.addWidget(self._bulk_bar)
         layout.addWidget(self._stack, stretch=1)
 

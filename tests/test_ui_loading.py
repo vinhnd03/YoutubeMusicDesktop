@@ -90,8 +90,8 @@ def test_url_input_bar_busy_overlays_and_resize(qtbot) -> None:
     assert bar.spinner.isVisible() is True
     assert bar.loading_bar.is_running is True
     assert bar.loading_bar.isVisible() is True
-    assert bar.fetch_button.toolTip() == "Đang quét thông tin..."
-    assert bar.fetch_button.accessibleName() == "Đang quét thông tin"
+    assert bar.fetch_button.toolTip() == "Fetching info..."
+    assert bar.fetch_button.accessibleName() == "Fetching info"
 
     # Resize keeps loading bar pinned flush along bottom edge and spinner centered.
     bar.resize(820, 64)
@@ -120,4 +120,4 @@ def test_url_input_bar_busy_overlays_and_resize(qtbot) -> None:
     assert bar.spinner.isHidden() is True
     assert bar.loading_bar.is_running is False
     assert bar.loading_bar.isHidden() is True
-    assert bar.fetch_button.accessibleName() == "Tải xuống"
+    assert bar.fetch_button.accessibleName() == "Download"

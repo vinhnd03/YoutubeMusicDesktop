@@ -9,15 +9,20 @@
     a portable .zip archive with SHA-256 checksum.
 
 .PARAMETER Version
-    Release version label used in the zip filename (default: 1.0.0).
+    Release version label used in the zip filename (default: 1.0.2).
 
 .PARAMETER SkipTests
     Skip running pytest before building.
+
+.PARAMETER AzureTrustedSigningMetadata
+    Optional path to an Azure Trusted Signing metadata JSON file (for use with
+    signtool.exe + Azure Artifact Signing dlib when configured in CI/release host).
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.0.0",
-    [switch]$SkipTests
+    [string]$Version = "1.0.2",
+    [switch]$SkipTests,
+    [string]$AzureTrustedSigningMetadata = ""
 )
 
 Set-StrictMode -Version Latest
@@ -39,6 +44,9 @@ $ZipPath = Join-Path $ReleaseRoot $ZipName
 $RequiredTools = @("ffmpeg.exe", "ffprobe.exe", "deno.exe")
 $ForbiddenDataItems = @("app.db", "app.db-wal", "app.db-shm", "config.json", "download", "downloads", "logs")
 $ReleaseDocs = @("HUONG_DAN.txt", "GUIDE_EN.txt", "LICENSE", "THIRD_PARTY_NOTICES.md")
+if (Test-Path (Join-Path $ProjectRoot "docs\CODE_SIGNING.md")) {
+    # Optional signing documentation stays in repo docs/; end-user guides cover SmartScreen.
+}
 
 $StartTime = Get-Date
 
@@ -110,6 +118,58 @@ try {
     }
     Write-Ok ("Copied release docs: " + ($ReleaseDocs -join ", "))
 
+    # Optional Authenticode code signing (never stores secrets in repo)
+    $signPfxPath = $env:SIGN_PFX_PATH
+    $signPfxPass = $env:SIGN_PFX_PASSWORD
+    $timestampUrl = if ($env:SIGN_TIMESTAMP_URL) { $env:SIGN_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
+    $signtoolCmd = Get-Command "signtool.exe" -ErrorAction SilentlyContinue
+
+    if ($AzureTrustedSigningMetadata) {
+        if (-not $signtoolCmd) {
+            throw "signtool.exe is required for Azure Trusted Signing. Install Windows SDK first."
+        }
+        Write-Info "Signing executable with Azure Trusted Signing..."
+        $dlibPath = $env:AZURE_TRUSTED_SIGNING_DLIB
+        if (-not $dlibPath -or -not (Test-Path $dlibPath)) {
+            throw "Set AZURE_TRUSTED_SIGNING_DLIB to the Azure.CodeSigning.Dlib.dll path."
+        }
+        & $signtoolCmd.Source sign /v /fd SHA256 /tr $timestampUrl /td SHA256 /dlib $dlibPath /dmdf $AzureTrustedSigningMetadata $ExePath
+        if ($LASTEXITCODE -ne 0) {
+            throw "Azure Trusted Signing failed with exit code $LASTEXITCODE."
+        }
+        Write-Ok "Signed $ExePath via Azure Trusted Signing"
+    }
+    elseif ($signPfxPath -and (Test-Path $signPfxPath)) {
+        Write-Info "Signing executable with PFX certificate..."
+        if ($signtoolCmd) {
+            $stArgs = @("sign", "/fd", "SHA256", "/tr", $timestampUrl, "/td", "SHA256", "/f", $signPfxPath)
+            if ($signPfxPass) {
+                $stArgs += @("/p", $signPfxPass)
+            }
+            $stArgs += $ExePath
+            & $signtoolCmd.Source @stArgs
+            if ($LASTEXITCODE -ne 0) {
+                throw "signtool PFX signing failed with exit code $LASTEXITCODE."
+            }
+        }
+        else {
+            $secPass = if ($signPfxPass) { ConvertTo-SecureString $signPfxPass -AsPlainText -Force } else { $null }
+            $cert = if ($secPass) {
+                New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($signPfxPath, $secPass)
+            } else {
+                New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($signPfxPath)
+            }
+            $sig = Set-AuthenticodeSignature -FilePath $ExePath -Certificate $cert -HashAlgorithm SHA256 -TimestampServer $timestampUrl
+            if ($sig.Status -ne "Valid") {
+                Write-Warning "[WARN] Authenticode signature status: $($sig.Status) ($($sig.StatusMessage))"
+            }
+        }
+        Write-Ok "Signed $ExePath via PFX certificate"
+    }
+    else {
+        Write-Warning "[WARN] No code-signing credentials provided (SIGN_PFX_PATH or -AzureTrustedSigningMetadata). Building UNSIGNED release; users may see Windows SmartScreen prompt. See docs\CODE_SIGNING.md."
+    }
+
     # Verify bundled binaries and assets
     $internalTool = Join-Path $AppDir "_internal\tool"
     foreach ($tool in $RequiredTools) {
@@ -123,10 +183,11 @@ try {
         }
     }
 
-    # Verify zero personal user data leaked into release directory
-    foreach ($item in $ForbiddenDataItems) {
-        if (Test-Path (Join-Path $AppDir $item)) {
-            throw "Personal/runtime data detected in release folder: $item"
+    # Verify zero personal user data or signing secrets leaked into release directory
+    $allForbidden = $ForbiddenDataItems + @("*.pfx", "*.p12", "*.key")
+    foreach ($item in $allForbidden) {
+        if (Get-ChildItem -Path $AppDir -Filter $item -Force -ErrorAction SilentlyContinue) {
+            throw "Personal/runtime data or key detected in release folder: $item"
         }
     }
     Write-Ok "Verified release bundle integrity and zero personal data"

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from src.database.connection import session
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _MIGRATION_V1 = """
 CREATE TABLE IF NOT EXISTS downloads (
@@ -83,8 +83,38 @@ CREATE INDEX IF NOT EXISTS idx_playlist_items_order
 """
 
 
+_MIGRATION_V4 = """
+CREATE TABLE IF NOT EXISTS playback_positions (
+    track_key    TEXT PRIMARY KEY,
+    file_path    TEXT NOT NULL,
+    position_ms  INTEGER NOT NULL DEFAULT 0,
+    duration_ms  INTEGER NOT NULL DEFAULT 0,
+    updated_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS app_state (
+    key         TEXT PRIMARY KEY,
+    value_json  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS track_loudness (
+    file_key         TEXT PRIMARY KEY,
+    file_mtime       REAL NOT NULL,
+    integrated_lufs  REAL NOT NULL,
+    true_peak_db     REAL NOT NULL DEFAULT -1.0,
+    updated_at       TEXT NOT NULL
+);
+"""
+
+
 def _apply_migration_v3(conn: sqlite3.Connection) -> None:
     conn.executescript(_MIGRATION_V3)
+    conn.execute("PRAGMA user_version = 3;")
+
+
+def _apply_migration_v4(conn: sqlite3.Connection) -> None:
+    conn.executescript(_MIGRATION_V4)
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
 
 
@@ -104,4 +134,7 @@ def run_migrations(db_path: Path) -> int:
         if current < 3:
             _apply_migration_v3(conn)
             current = 3
+        if current < 4:
+            _apply_migration_v4(conn)
+            current = 4
     return current

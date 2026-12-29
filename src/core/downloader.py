@@ -15,6 +15,7 @@ from typing import Any, Optional
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from src.core.models import AppConfig, TrackInfo
+from src.i18n import tr
 from src.utils.paths import get_deno_path, get_ffmpeg_dir, get_resource_path
 from src.utils.sanitize import build_safe_output_path
 
@@ -408,12 +409,19 @@ def _iter_exception_messages(exc: BaseException) -> list[str]:
     return messages
 
 
-def classify_metadata_error(
+@dataclass
+class ClassifiedError:
+    kind: str
+    message: str
+    needs_cookie_guide: bool = False
+
+
+def classify_ytdlp_error(
     errors: list[str],
     warnings: Optional[list[str]] = None,
-    fallback: str = "Không tìm thấy dữ liệu cho liên kết này (có thể video riêng tư hoặc bị xóa).",
-) -> str:
-    """Map captured yt-dlp errors/warnings to an actionable Vietnamese message."""
+    fallback: str = "",
+) -> ClassifiedError:
+    """Map captured yt-dlp errors/warnings to a localized actionable ClassifiedError."""
     all_warnings = warnings or []
     combined_raw = "\n".join([*errors, *all_warnings])
     combined = combined_raw.lower().replace("\u2019", "'")
@@ -421,45 +429,24 @@ def classify_metadata_error(
     has_429 = "http error 429" in combined or "too many requests" in combined
     has_bot_check = "sign in to confirm you're not a bot" in combined or "not a bot" in combined
 
-    if "không tìm thấy file cookie" in combined:
-        return (
-            "Không tìm thấy file cookies.txt đã cấu hình. "
-            "Hãy kiểm tra lại đường dẫn trong Cài đặt → File cookie (cookies.txt)."
-        )
+    if "không tìm thấy file cookie" in combined or "cookie file not found" in combined:
+        return ClassifiedError("cookie_file_missing", tr("err.cookie_file_missing"), needs_cookie_guide=True)
     if "failed to decrypt" in combined or "dpapi" in combined or "app-bound" in combined:
-        return (
-            "Không thể giải mã cookie trực tiếp từ trình duyệt nhân Chromium trên Windows (bảo mật DPAPI/App-Bound). "
-            "Hãy xuất file cookies.txt (định dạng Netscape) từ Chrome và chọn trong Cài đặt → File cookie (cookies.txt)."
-        )
+        return ClassifiedError("cookie_dpapi", tr("err.cookie_dpapi"), needs_cookie_guide=True)
     if "cookie" in combined and any(k in combined for k in ("could not find", "no such file")):
-        return (
-            "Không tìm thấy dữ liệu cookie của trình duyệt đã chọn (có thể chưa cài hoặc chưa mở trình duyệt). "
-            "Hãy chọn trình duyệt khác hoặc dùng Cài đặt → File cookie (cookies.txt)."
-        )
+        return ClassifiedError("cookie_browser_missing", tr("err.cookie_browser_missing"), needs_cookie_guide=True)
     if (
         ("cookie" in combined and any(k in combined for k in ("could not copy", "permission denied", "database", "permission")))
         or "cookiesfrombrowser" in combined
         or "failed to load cookies" in combined
     ):
-        return (
-            "File cookie trình duyệt đang bị khóa (trình duyệt vẫn có thể đang chạy nền trong Task Manager). "
-            "Hãy tắt hẳn tiến trình trình duyệt hoặc xuất file cookies.txt từ Chrome và chọn trong Cài đặt → File cookie (cookies.txt)."
-        )
+        return ClassifiedError("cookie_locked", tr("err.cookie_locked"), needs_cookie_guide=True)
     if has_bot_check and has_429:
-        return (
-            "YouTube đang giới hạn truy cập (HTTP 429) và yêu cầu xác minh không phải bot. "
-            "Hãy xuất file cookies.txt từ Chrome rồi chọn trong Cài đặt → File cookie (cookies.txt), hoặc thử lại sau ít phút."
-        )
+        return ClassifiedError("bot_and_429", tr("err.bot_and_429"), needs_cookie_guide=True)
     if has_bot_check:
-        return (
-            "YouTube yêu cầu đăng nhập để xác minh không phải bot. "
-            "Hãy xuất file cookies.txt từ Chrome rồi chọn trong Cài đặt → File cookie (cookies.txt)."
-        )
+        return ClassifiedError("bot_check", tr("err.bot_check"), needs_cookie_guide=True)
     if has_429:
-        return (
-            "YouTube đang giới hạn tần suất truy cập (HTTP 429 Too Many Requests). "
-            "Vui lòng thử lại sau ít phút hoặc dùng File cookie (cookies.txt) trong Cài đặt."
-        )
+        return ClassifiedError("http_429", tr("err.http_429"), needs_cookie_guide=True)
     if any(
         k in combined
         for k in (
@@ -468,20 +455,30 @@ def classify_metadata_error(
             "n challenge solving failed",
         )
     ):
-        return (
-            "Không thể giải mã thử thách JavaScript của YouTube (thiếu yt-dlp-ejs hoặc JS runtime node/deno). "
-            "Hãy đảm bảo Node.js/Deno đã được cài và app đã được đóng gói kèm yt-dlp-ejs."
-        )
+        return ClassifiedError("js_challenge", tr("err.js_challenge"), needs_cookie_guide=False)
     if "private video" in combined:
-        return "Video này ở chế độ riêng tư (hoặc cần đăng nhập bằng File cookie trong Cài đặt)."
+        return ClassifiedError("private_video", tr("err.private_video"), needs_cookie_guide=True)
     if "members-only" in combined or "join this channel" in combined:
-        return "Video này chỉ dành cho hội viên kênh. Hãy dùng File cookie của tài khoản hội viên trong Cài đặt."
+        return ClassifiedError("members_only", tr("err.members_only"), needs_cookie_guide=True)
     if any(k in combined for k in ("video unavailable", "has been removed", "has been terminated")):
-        return "Video đã bị xóa hoặc không còn khả dụng."
+        return ClassifiedError("video_unavailable", tr("err.video_unavailable"), needs_cookie_guide=False)
 
     if errors:
-        return f"Không thể quét thông tin liên kết: {_summarize_ytdlp_error(errors[-1])}"
-    return fallback
+        return ClassifiedError(
+            "generic",
+            tr("err.scan_failed", detail=_summarize_ytdlp_error(errors[-1])),
+            needs_cookie_guide=False,
+        )
+    return ClassifiedError("generic", fallback or tr("err.not_found"), needs_cookie_guide=False)
+
+
+def classify_metadata_error(
+    errors: list[str],
+    warnings: Optional[list[str]] = None,
+    fallback: str = "",
+) -> str:
+    """Backward-compatible helper returning only the localized error message string."""
+    return classify_ytdlp_error(errors, warnings, fallback=fallback).message
 
 
 class MetadataWorker(QThread):
@@ -489,44 +486,75 @@ class MetadataWorker(QThread):
 
     metadata_ready = pyqtSignal(list)  # list[TrackInfo]
     error_occurred = pyqtSignal(str)
+    error_classified = pyqtSignal(object)  # ClassifiedError
 
-    def __init__(self, url: str, config: AppConfig, parent: Optional[Any] = None) -> None:
+    def __init__(
+        self,
+        url: str,
+        config: AppConfig,
+        app_data_dir: Optional[Path] = None,
+        parent: Optional[Any] = None,
+    ) -> None:
         super().__init__(parent)
         self.url = url.strip()
         self.config = config
+        self.app_data_dir = Path(app_data_dir) if app_data_dir is not None else None
+
+    def _emit_error(self, classified: ClassifiedError) -> None:
+        self.error_classified.emit(classified)
+        self.error_occurred.emit(classified.message)
 
     def run(self) -> None:
-        import yt_dlp
-
         if not self.url.startswith(("http://", "https://")):
-            self.error_occurred.emit("URL không hợp lệ. Vui lòng dán liên kết YouTube bắt đầu bằng http/https.")
+            self._emit_error(ClassifiedError("invalid_url", tr("err.invalid_url")))
             return
 
         collector = _YtdlpMessageCollector()
-        ydl_opts: dict[str, Any] = {
-            "quiet": True,
-            "no_warnings": False,
-            "skip_download": True,
-            "extract_flat": "in_playlist",
-            "lazy_playlist": True,
-            "socket_timeout": 15,
-            "ignoreerrors": True,
-            "logger": collector,
-        }
-        _apply_js_runtimes(ydl_opts)
+        info: Optional[dict[str, Any]] = None
+        ext_engine = None
+        if self.app_data_dir is not None and self.config.ytdlp_prefer_external_binary:
+            from src.core.ytdlp_updater import resolve_active_ytdlp_engine
+
+            candidate = resolve_active_ytdlp_engine(self.app_data_dir, prefer_external=True)
+            if candidate.executable_path is not None:
+                ext_engine = candidate
 
         try:
-            _apply_browser_cookies(ydl_opts, self.config)
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(self.url, download=False)
+            if ext_engine is not None and ext_engine.executable_path is not None:
+                from src.core.ytdlp_subprocess import run_metadata_subprocess
+
+                info, sub_err, sub_warn = run_metadata_subprocess(
+                    ext_engine.executable_path,
+                    self.url,
+                    self.config,
+                )
+                collector.errors.extend(sub_err)
+                collector.warnings.extend(sub_warn)
+            else:
+                import yt_dlp
+
+                ydl_opts: dict[str, Any] = {
+                    "quiet": True,
+                    "no_warnings": False,
+                    "skip_download": True,
+                    "extract_flat": "in_playlist",
+                    "lazy_playlist": True,
+                    "socket_timeout": 15,
+                    "ignoreerrors": True,
+                    "logger": collector,
+                }
+                _apply_js_runtimes(ydl_opts)
+                _apply_browser_cookies(ydl_opts, self.config)
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    info = ydl.extract_info(self.url, download=False)
         except Exception as exc:
             logger.exception("Metadata fetch failed for %s", self.url)
             exc_messages = _iter_exception_messages(exc)
-            self.error_occurred.emit(
-                classify_metadata_error(
+            self._emit_error(
+                classify_ytdlp_error(
                     [*collector.errors, *exc_messages],
                     collector.warnings,
-                    fallback=f"Không thể quét thông tin liên kết: {_summarize_ytdlp_error(str(exc))}",
+                    fallback=tr("err.scan_failed", detail=_summarize_ytdlp_error(str(exc))),
                 )
             )
             return
@@ -539,7 +567,7 @@ class MetadataWorker(QThread):
                     collector.errors,
                     collector.warnings,
                 )
-            self.error_occurred.emit(classify_metadata_error(collector.errors, collector.warnings))
+            self._emit_error(classify_ytdlp_error(collector.errors, collector.warnings))
             return
 
         tracks: list[TrackInfo] = []
@@ -572,11 +600,11 @@ class MetadataWorker(QThread):
                     collector.errors,
                     collector.warnings,
                 )
-            self.error_occurred.emit(
-                classify_metadata_error(
+            self._emit_error(
+                classify_ytdlp_error(
                     collector.errors,
                     collector.warnings,
-                    fallback="Playlist hoặc video không chứa mục hợp lệ để tải.",
+                    fallback=tr("err.no_valid_tracks"),
                 )
             )
             return
@@ -607,6 +635,7 @@ class YtDlpWorker(QThread):
         config: AppConfig,
         output_dir: Path,
         force_redownload: bool = False,
+        app_data_dir: Optional[Path] = None,
         parent: Optional[Any] = None,
     ) -> None:
         super().__init__(parent)
@@ -614,6 +643,7 @@ class YtDlpWorker(QThread):
         self.config = config
         self.output_dir = Path(output_dir)
         self.force_redownload = force_redownload
+        self.app_data_dir = Path(app_data_dir) if app_data_dir is not None else None
         self._cancel_event = threading.Event()
 
     def request_cancel(self) -> None:
@@ -701,14 +731,9 @@ class YtDlpWorker(QThread):
         return opts
 
     def run(self) -> None:
-        import yt_dlp
-
         ffmpeg_dir = get_ffmpeg_dir(self.config.ffmpeg_custom_path)
         if ffmpeg_dir is None:
-            self.failed.emit(
-                self.track.video_id,
-                "Không tìm thấy ffmpeg.exe. Hãy đặt ffmpeg.exe và ffprobe.exe vào thư mục tool/ hoặc cấu hình trong Cài đặt.",
-            )
+            self.failed.emit(self.track.video_id, tr("err.ffmpeg_missing"))
             return
 
         is_video = self.track.media_type == "video"
@@ -720,19 +745,56 @@ class YtDlpWorker(QThread):
                 temp_dir = Path(tmp)
                 self.status_message.emit(
                     self.track.video_id,
-                    "Đang tải video..." if is_video else "Đang tải âm thanh...",
+                    tr("dl.status_video" if is_video else "dl.status_audio"),
                 )
 
-                ydl_opts = (
-                    self._build_video_opts(temp_dir, ffmpeg_dir)
-                    if is_video
-                    else self._build_audio_opts(temp_dir, ffmpeg_dir)
-                )
-                _apply_js_runtimes(ydl_opts)
-                _apply_browser_cookies(ydl_opts, self.config)
+                ext_engine = None
+                if self.app_data_dir is not None and self.config.ytdlp_prefer_external_binary:
+                    from src.core.ytdlp_updater import resolve_active_ytdlp_engine
 
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    info = ydl.extract_info(self.track.source_url, download=True)
+                    candidate = resolve_active_ytdlp_engine(self.app_data_dir, prefer_external=True)
+                    if candidate.executable_path is not None:
+                        ext_engine = candidate
+
+                info: Optional[dict[str, Any]] = None
+                if ext_engine is not None and ext_engine.executable_path is not None:
+                    from src.core.ytdlp_subprocess import run_download_subprocess
+
+                    fmt_sel = (
+                        build_video_format_selector(self.config.video_format, self.config.video_quality)
+                        if is_video
+                        else "bestaudio/best"
+                    )
+                    ok, sub_err, sub_warn, was_cancelled = run_download_subprocess(
+                        binary_path=ext_engine.executable_path,
+                        track=self.track,
+                        config=self.config,
+                        temp_dir=temp_dir,
+                        ffmpeg_dir=ffmpeg_dir,
+                        format_selector=fmt_sel,
+                        cancel_event=self._cancel_event,
+                        on_progress=lambda pct, spd, eta: self.progress.emit(self.track.video_id, pct, spd, eta),
+                        on_status=lambda msg: self.status_message.emit(self.track.video_id, msg),
+                    )
+                    if was_cancelled:
+                        raise _DownloadCancelled()
+                    if not ok:
+                        classified = classify_ytdlp_error(sub_err, sub_warn)
+                        self.failed.emit(self.track.video_id, classified.message)
+                        return
+                else:
+                    import yt_dlp
+
+                    ydl_opts = (
+                        self._build_video_opts(temp_dir, ffmpeg_dir)
+                        if is_video
+                        else self._build_audio_opts(temp_dir, ffmpeg_dir)
+                    )
+                    _apply_js_runtimes(ydl_opts)
+                    _apply_browser_cookies(ydl_opts, self.config)
+
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        info = ydl.extract_info(self.track.source_url, download=True)
 
                 self._check_cancelled()
                 enriched = _normalize_track_entry(
@@ -810,4 +872,5 @@ class YtDlpWorker(QThread):
             self.cancelled.emit(self.track.video_id)
         except Exception as exc:
             logger.exception("Download failed for %s", self.track.video_id)
-            self.failed.emit(self.track.video_id, str(exc))
+            classified = classify_ytdlp_error(_iter_exception_messages(exc), fallback=str(exc))
+            self.failed.emit(self.track.video_id, classified.message)

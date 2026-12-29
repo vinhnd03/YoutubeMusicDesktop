@@ -129,6 +129,7 @@ class PlaylistPanel(QWidget):
     open_file_folder_requested = pyqtSignal(str)
     remove_items_requested = pyqtSignal(int, list)  # playlist_id, list[int] item_ids
     reorder_items_requested = pyqtSignal(int, list)  # playlist_id, list[int] ordered_item_ids
+    edit_metadata_requested = pyqtSignal(str)  # file_path
 
     def __init__(self, theme: str = "dark", parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -346,20 +347,20 @@ class PlaylistPanel(QWidget):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setShowGrid(False)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(44)
+        self.table.verticalHeader().setDefaultSectionSize(46)
 
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(_COL_POS, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_POS, 42)
+        self.table.setColumnWidth(_COL_POS, 44)
         header.setSectionResizeMode(_COL_TITLE, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(_COL_ARTIST, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(_COL_ARTIST, 150)
+        self.table.setColumnWidth(_COL_ARTIST, 155)
         header.setSectionResizeMode(_COL_FOLDER, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(_COL_FOLDER, 140)
+        self.table.setColumnWidth(_COL_FOLDER, 145)
         header.setSectionResizeMode(_COL_DURATION, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_DURATION, 78)
+        self.table.setColumnWidth(_COL_DURATION, 84)
         header.setSectionResizeMode(_COL_ACTIONS, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(_COL_ACTIONS, 118)
+        self.table.setColumnWidth(_COL_ACTIONS, 152)
 
         self.table.itemSelectionChanged.connect(self._refresh_action_states)
         self.table.cellDoubleClicked.connect(self._on_cell_double_clicked)
@@ -638,6 +639,11 @@ class PlaylistPanel(QWidget):
             parent=container,
         )
         play_btn.clicked.connect(lambda _c=False, iid=item.id: self._emit_play_item(iid))
+
+        if not is_missing:
+            edit_btn = _make_icon_button("edit", tr("meta.action_edit"), fg, parent=container)
+            edit_btn.clicked.connect(lambda _c=False, p=item.file_path: self.edit_metadata_requested.emit(p))
+            row_layout.addWidget(edit_btn)
 
         open_btn = _make_icon_button("folder", tr("common.open_file_folder"), fg, parent=container)
         open_btn.clicked.connect(lambda _c=False, p=item.file_path: self.open_file_folder_requested.emit(p))

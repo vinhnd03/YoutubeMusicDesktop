@@ -48,27 +48,28 @@ def test_no_wheel_combobox_ignores_scroll_event(qtbot) -> None:
 def test_app_config_auto_play_after_download_defaults_false_and_settings_tabs(qtbot) -> None:
     cfg = AppConfig()
     assert cfg.auto_play_after_download is False
-    assert cfg.language == "vi"
+    assert cfg.language == "en"
 
     loaded = AppConfig.from_dict({"language": "invalid", "auto_play_after_download": True})
-    assert loaded.language == "vi"
+    assert loaded.language == "en"
     assert loaded.auto_play_after_download is True
 
     dialog = SettingsDialog(loaded)
     qtbot.addWidget(dialog)
-    assert dialog.tabs.count() == 2
-    assert dialog.tabs.tabText(0) == "Chung"
-    assert dialog.tabs.tabText(1) == "Nhạc && Video"
+    assert dialog.tabs.count() == 3
+    assert dialog.tabs.tabText(0) == "General"
+    assert dialog.tabs.tabText(1) == "Music && Video"
+    assert dialog.tabs.tabText(2) == "Playback && Audio"
 
     # Combined Music & Video tab holds two QGroupBox sections
     groups = dialog.tabs.widget(1).findChildren(QGroupBox)
     assert len(groups) == 2
 
-    lang_idx = dialog.language_combo.findData("en")
+    lang_idx = dialog.language_combo.findData("vi")
     dialog.language_combo.setCurrentIndex(lang_idx)
     dialog.auto_play_after_download_cb.setChecked(False)
     out = dialog.to_config()
-    assert out.language == "en"
+    assert out.language == "vi"
     assert out.auto_play_after_download is False
 
 
@@ -86,18 +87,18 @@ def test_preview_panel_respects_auto_play_after_download(qtbot) -> None:
     from PyQt6.QtWidgets import QPushButton
 
     buttons = [b.text() for b in panel.findChildren(QPushButton)]
-    assert "Tải nhạc" in buttons
-    assert "Tải & Nghe ngay" not in buttons
-    primary_btn = next(b for b in panel.findChildren(QPushButton) if b.text() == "Tải nhạc")
+    assert "Download Audio" in buttons
+    assert "Download && Play" not in buttons
+    primary_btn = next(b for b in panel.findChildren(QPushButton) if b.text() == "Download Audio")
     primary_btn.click()
     assert emitted[-1][2] is False
 
-    # Turning option ON shows "Tải & Nghe ngay" + "Thêm vào hàng đợi"
+    # Turning option ON shows "Download && Play" (renders as "Download & Play") + "Add to queue"
     panel.set_config(AppConfig(auto_play_after_download=True))
     buttons_on = [b.text() for b in panel.findChildren(QPushButton)]
-    assert "Tải & Nghe ngay" in buttons_on
-    assert "Thêm vào hàng đợi" in buttons_on
-    play_btn = next(b for b in panel.findChildren(QPushButton) if b.text() == "Tải & Nghe ngay")
+    assert "Download && Play" in buttons_on
+    assert "Add to queue" in buttons_on
+    play_btn = next(b for b in panel.findChildren(QPushButton) if b.text() == "Download && Play")
     play_btn.click()
     assert emitted[-1][2] is True
     panel.cleanup()
@@ -151,7 +152,7 @@ def test_playlist_shuffle_order_and_shuffle_play(qtbot, tmp_path: Path) -> None:
     repo = DownloadRepository(db_path)
     pl_repo = PlaylistRepository(db_path)
     cfg_mgr = ConfigManager(tmp_path / "config.json")
-    cfg = AppConfig(download_dir=str(tmp_path / "downloads"))
+    cfg = AppConfig(download_dir=str(tmp_path / "downloads"), lyrics_auto_fetch=False)
     cfg_mgr.save(cfg)
 
     pl = pl_repo.create_playlist("Mix")
@@ -213,7 +214,7 @@ def test_table_media_filters_isolate_bulk_selection(qtbot, tmp_path: Path) -> No
     qtbot.addWidget(ht)
     ht.set_records(repo.list_all())
     assert ht.table.rowCount() == 2
-    assert ht._filter_buttons["audio"].text() == "Nhạc (1)"
+    assert ht._filter_buttons["audio"].text() == "Music (1)"
     assert ht._filter_buttons["video"].text() == "Video (1)"
 
     ht._filter_buttons["video"].click()

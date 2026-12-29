@@ -50,7 +50,7 @@ def test_app_config_video_defaults_validation_and_dirs(tmp_path: Path) -> None:
     )
     assert cfg.download_mode == "audio"
     assert cfg.video_format == "mp4"
-    assert cfg.video_quality == "1080"
+    assert cfg.video_quality == "best"
     assert cfg.subtitle_langs == "vi,en"
     assert cfg.resolve_video_download_dir(tmp_path) == cfg.resolve_download_dir(tmp_path)
 

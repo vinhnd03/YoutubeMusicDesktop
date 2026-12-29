@@ -379,6 +379,59 @@ def _draw_edit(p: QPainter, _color: str) -> None:
     p.drawLine(QPointF(12.6, 6.2), QPointF(15.8, 9.4))
 
 
+def _draw_mini_player(p: QPainter, _color: str) -> None:
+    p.drawRoundedRect(QRectF(3.2, 4.4, 15.6, 13.2), 2.0, 2.0)
+    p.drawRoundedRect(QRectF(10.6, 10.6, 6.2, 5.0), 1.0, 1.0)
+
+
+def _draw_eq(p: QPainter, _color: str) -> None:
+    for x, y_top, y_bot, knob_y in ((6.0, 4.5, 17.5, 9.0), (11.0, 4.5, 17.5, 13.0), (16.0, 4.5, 17.5, 7.5)):
+        p.drawLine(QPointF(x, y_top), QPointF(x, y_bot))
+        p.setBrush(p.pen().color())
+        p.drawEllipse(QPointF(x, knob_y), 1.8, 1.8)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+
+
+def _draw_lyrics(p: QPainter, _color: str) -> None:
+    p.drawRoundedRect(QRectF(4.0, 3.6, 14.0, 14.8), 1.8, 1.8)
+    p.drawLine(QPointF(7.2, 7.8), QPointF(14.8, 7.8))
+    p.drawLine(QPointF(7.2, 11.2), QPointF(14.8, 11.2))
+    p.drawLine(QPointF(7.2, 14.6), QPointF(12.0, 14.6))
+
+
+def _draw_help(p: QPainter, _color: str) -> None:
+    p.drawEllipse(QRectF(3.4, 3.4, 15.2, 15.2))
+    arc = QPainterPath()
+    arc.moveTo(8.5, 8.6)
+    arc.quadTo(8.8, 6.2, 11.0, 6.2)
+    arc.quadTo(13.4, 6.2, 13.4, 8.4)
+    arc.quadTo(13.4, 10.2, 11.0, 10.8)
+    arc.lineTo(11.0, 12.2)
+    p.drawPath(arc)
+    p.drawPoint(QPointF(11.0, 15.2))
+
+
+def _draw_fullscreen(p: QPainter, _color: str) -> None:
+    for sx, sy, dx, dy in ((4.0, 4.0, 4.5, 4.5), (18.0, 4.0, -4.5, 4.5), (4.0, 18.0, 4.5, -4.5), (18.0, 18.0, -4.5, -4.5)):
+        p.drawLine(QPointF(sx, sy), QPointF(sx + dx, sy))
+        p.drawLine(QPointF(sx, sy), QPointF(sx, sy + dy))
+
+
+def _draw_pin(p: QPainter, _color: str) -> None:
+    p.drawLine(QPointF(8.0, 4.2), QPointF(14.0, 4.2))
+    p.drawLine(QPointF(9.0, 4.2), QPointF(8.0, 10.5))
+    p.drawLine(QPointF(13.0, 4.2), QPointF(14.0, 10.5))
+    p.drawLine(QPointF(6.5, 10.5), QPointF(15.5, 10.5))
+    p.drawLine(QPointF(11.0, 10.5), QPointF(11.0, 18.2))
+
+
+def _draw_expand(p: QPainter, _color: str) -> None:
+    p.drawRoundedRect(QRectF(3.5, 3.5, 15.0, 15.0), 2.0, 2.0)
+    p.drawLine(QPointF(11.0, 11.0), QPointF(16.0, 6.0))
+    p.drawLine(QPointF(12.2, 6.0), QPointF(16.0, 6.0))
+    p.drawLine(QPointF(16.0, 6.0), QPointF(16.0, 9.8))
+
+
 _DRAWERS = {
     "play": _draw_play,
     "pause": _draw_pause,
@@ -418,6 +471,13 @@ _DRAWERS = {
     "arrow_up": _draw_arrow_up,
     "arrow_down": _draw_arrow_down,
     "edit": _draw_edit,
+    "mini_player": _draw_mini_player,
+    "eq": _draw_eq,
+    "lyrics": _draw_lyrics,
+    "help": _draw_help,
+    "fullscreen": _draw_fullscreen,
+    "pin": _draw_pin,
+    "expand": _draw_expand,
 }
 
 

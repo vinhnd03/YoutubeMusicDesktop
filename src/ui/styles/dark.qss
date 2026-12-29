@@ -203,28 +203,28 @@ QLabel#previewItemBadge[state="pending"] {
 }
 
 /* Shared Form Controls — modern, cohesive blue accent (no OS coral leak) */
-QLineEdit, QComboBox, QSpinBox {
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
     background-color: #1b2029;
     border: 1px solid #2e3646;
     border-radius: 8px;
-    padding: 7px 11px;
+    padding: 5px 11px;
     color: #f0f3f8;
-    min-height: 20px;
+    min-height: 24px;
     selection-background-color: #2563eb;
     selection-color: #ffffff;
 }
 
-QLineEdit:hover, QComboBox:hover, QSpinBox:hover {
+QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {
     border-color: #46536b;
     background-color: #1f2530;
 }
 
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QComboBox:on {
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:on {
     border-color: #3b82f6;
     background-color: #191f2a;
 }
 
-QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
     color: #64748b;
     background-color: #151921;
     border-color: #222733;
@@ -281,39 +281,41 @@ QComboBox QAbstractItemView::item:selected {
     color: #ffffff;
 }
 
-QSpinBox {
+QSpinBox, QDoubleSpinBox {
     padding-right: 28px;
 }
 
-QSpinBox::up-button, QSpinBox::down-button {
+QSpinBox::up-button, QSpinBox::down-button,
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
     subcontrol-origin: border;
     width: 24px;
     border-left: 1px solid #2a3242;
     background-color: transparent;
 }
 
-QSpinBox::up-button {
+QSpinBox::up-button, QDoubleSpinBox::up-button {
     subcontrol-position: top right;
     border-top-right-radius: 8px;
     border-bottom: 1px solid #2a3242;
 }
 
-QSpinBox::down-button {
+QSpinBox::down-button, QDoubleSpinBox::down-button {
     subcontrol-position: bottom right;
     border-bottom-right-radius: 8px;
 }
 
-QSpinBox::up-button:hover, QSpinBox::down-button:hover {
+QSpinBox::up-button:hover, QSpinBox::down-button:hover,
+QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
     background-color: #252d3d;
 }
 
-QSpinBox::up-arrow {
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
     image: url("{{CHEVRON_UP}}");
     width: 10px;
     height: 10px;
 }
 
-QSpinBox::down-arrow {
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
     image: url("{{CHEVRON_DOWN}}");
     width: 10px;
     height: 10px;
@@ -553,8 +555,9 @@ QTabBar::tab {
     background-color: #191d25;
     border: 1px solid #262b36;
     border-bottom: none;
-    padding: 8px 18px;
+    padding: 7px 13px;
     margin-right: 4px;
+    min-height: 22px;
     border-top-left-radius: 6px;
     border-top-right-radius: 6px;
     color: #9ca3af;
@@ -873,10 +876,11 @@ QLabel#queueRowMeta[error="true"] {
 
 QLabel#queueStatusBadge {
     border-radius: 10px;
-    padding: 3px 10px;
+    padding: 4px 10px;
     font-size: 11px;
     font-weight: 600;
-    min-width: 78px;
+    min-width: 96px;
+    min-height: 16px;
 }
 
 QLabel#queueStatusBadge[status="pending"] {
@@ -940,8 +944,8 @@ QProgressBar#queueRowProgress {
     background-color: #232936;
     border: none;
     border-radius: 5px;
-    height: 15px;
-    font-size: 10px;
+    min-height: 18px;
+    font-size: 11px;
     font-weight: 600;
     color: #f8fafc;
 }
@@ -1025,9 +1029,13 @@ QLabel#npSleepBadge {
 
 QPushButton#npPlayButton {
     background-color: #2563eb;
-    border: none;
+    border: 0px solid transparent;
     border-radius: 27px;
     padding: 0px;
+    min-width: 54px;
+    max-width: 54px;
+    min-height: 54px;
+    max-height: 54px;
 }
 
 QPushButton#npPlayButton:hover {
@@ -1071,4 +1079,15 @@ QListWidget#playlistListWidget {
 QListWidget#playlistListWidget::item {
     padding: 8px 10px;
     border-radius: 4px;
+}
+
+/* Floating Mini Player */
+QWidget#miniPlayerWindow {
+    background-color: transparent;
+}
+
+QFrame#miniPlayerCard {
+    background-color: #171b24;
+    border: 1px solid #323c4e;
+    border-radius: 12px;
 }

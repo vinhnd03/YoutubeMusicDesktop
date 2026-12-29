@@ -92,14 +92,14 @@ Xem chi tiết tại [tool/README.md](./tool/README.md). Các file nhị phân `
 |---|---|---|
 | `download_mode` | Chế độ tải mặc định (`audio` / `video`) | `"audio"` |
 | `download_dir` | Thư mục lưu nhạc mặc định | `"downloads"` |
-| `bitrate_kbps` | Chất lượng MP3 (`128`, `192`, `256`, `320`) | `192` |
+| `bitrate_kbps` | Chất lượng MP3 (`128`, `192`, `256`, `320`) | `320` |
 | `video_format` | Định dạng video (`mp4`, `mkv`, `webm`) | `"mp4"` |
-| `video_quality` | Độ phân giải video (`best`, `2160`..`360`) | `"1080"` |
+| `video_quality` | Độ phân giải video (`best`, `2160`..`360`) | `"best"` |
 | `embed_subtitles` | Nhúng phụ đề vào file video | `false` |
 | `subtitle_langs` | Ngôn ngữ phụ đề (phân cách bằng dấu phẩy) | `"vi,en"` |
 | `filename_template` | Mẫu đặt tên file tải về | `"%(title)s - %(artist)s.%(ext)s"` |
 | `theme` | Giao diện (`dark` / `light`) | `"dark"` |
-| `language` | Ngôn ngữ UI (`vi` / `en`) | `"vi"` |
+| `language` | Ngôn ngữ UI (`vi` / `en`) | `"en"` |
 | `max_concurrent_downloads` | Số luồng tải đồng thời (`1`–`3`) | `1` |
 | `cookies_file` | Đường dẫn file cookie Netscape (`cookies.txt`) | `""` |
 | `ffmpeg_custom_path` | Đường dẫn FFmpeg tùy chỉnh (file hoặc thư mục) | `""` |
@@ -128,7 +128,7 @@ Các cờ hỗ trợ: `-Clean`, `-ResetData`, `-SkipTests`, `-Launch`.
 Build độc lập không dính dữ liệu cá nhân, tự chép `HUONG_DAN.txt`, `GUIDE_EN.txt`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, nén `.zip` và xuất mã kiểm tra `.sha256`:
 
 ```powershell
-.\release.ps1 -Version 1.0.1
+.\release.ps1 -Version 1.0.2
 ```
 
 ## Khắc phục lỗi thường gặp

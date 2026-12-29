@@ -12,6 +12,15 @@ VALID_MEDIA_MODES = ("audio", "video")
 VALID_VIDEO_FORMATS = ("mp4", "mkv", "webm")
 VALID_VIDEO_QUALITIES = ("best", "2160", "1440", "1080", "720", "480", "360")
 VALID_REPEAT_MODES = ("off", "all", "one")
+EQ_FREQUENCIES_HZ = (60, 230, 910, 3600, 14000)
+EQ_PRESETS: dict[str, tuple[float, float, float, float, float]] = {
+    "flat": (0.0, 0.0, 0.0, 0.0, 0.0),
+    "bass_boost": (6.0, 4.0, 0.0, 0.0, 1.0),
+    "vocal": (-1.5, 0.0, 4.0, 3.0, 0.5),
+    "treble": (0.0, 0.0, 0.5, 3.5, 5.5),
+    "acoustic": (3.0, 1.5, 1.0, 2.5, 3.0),
+    "rock": (4.5, 2.0, -1.0, 2.5, 4.5),
+}
 LOCAL_MEDIA_EXTENSIONS = (".mp3", ".mp4", ".webp")
 LOCAL_AUDIO_EXTENSIONS = (".mp3", ".wav", ".flac", ".m4a", ".ogg", ".aac")
 
@@ -28,24 +37,24 @@ class DownloadStatus(str, Enum):
 
 @dataclass
 class AppConfig:
-    schema_version: int = 2
+    schema_version: int = 3
     download_mode: str = "audio"
     download_dir: str = "downloads"
     audio_format: str = "mp3"
-    bitrate_kbps: int = 192
+    bitrate_kbps: int = 320
     embed_thumbnail: bool = True
     crop_thumbnail_square: bool = True
     write_metadata: bool = True
     video_download_dir: str = ""
     video_format: str = "mp4"
-    video_quality: str = "1080"
+    video_quality: str = "best"
     embed_subtitles: bool = False
     subtitle_langs: str = "vi,en"
     embed_video_thumbnail: bool = True
     embed_video_metadata: bool = True
     filename_template: str = "%(title)s - %(artist)s.%(ext)s"
     theme: str = "dark"
-    language: str = "vi"
+    language: str = "en"
     volume: int = 80
     audio_output_device_id: str = ""
     autoplay_next: bool = True
@@ -57,6 +66,23 @@ class AppConfig:
     cookies_from_browser: Optional[str] = None
     cookies_file: str = ""
     ffmpeg_custom_path: str = ""
+    resume_last_track: bool = True
+    mini_player_pos_x: Optional[int] = None
+    mini_player_pos_y: Optional[int] = None
+    mini_player_always_on_top: bool = True
+    minimize_to_tray_on_close: bool = True
+    tray_close_hint_shown: bool = False
+    global_hotkeys_enabled: bool = True
+    clipboard_monitor_enabled: bool = True
+    clipboard_auto_fetch: bool = False
+    play_videos_in_app: bool = True
+    eq_enabled: bool = False
+    eq_preset: str = "flat"
+    eq_bands_db: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0, 0.0, 0.0])
+    loudness_norm_enabled: bool = False
+    loudness_target_lufs: float = -14.0
+    lyrics_auto_fetch: bool = True
+    ytdlp_prefer_external_binary: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -88,11 +114,49 @@ class AppConfig:
         merged["autoplay_next"] = bool(merged["autoplay_next"])
         merged["auto_play_after_download"] = bool(merged["auto_play_after_download"])
         merged["shuffle_enabled"] = bool(merged["shuffle_enabled"])
+        merged["resume_last_track"] = bool(merged["resume_last_track"])
+        merged["mini_player_always_on_top"] = bool(merged["mini_player_always_on_top"])
+        merged["minimize_to_tray_on_close"] = bool(merged["minimize_to_tray_on_close"])
+        merged["tray_close_hint_shown"] = bool(merged["tray_close_hint_shown"])
+        merged["global_hotkeys_enabled"] = bool(merged["global_hotkeys_enabled"])
+        merged["clipboard_monitor_enabled"] = bool(merged["clipboard_monitor_enabled"])
+        merged["clipboard_auto_fetch"] = bool(merged["clipboard_auto_fetch"])
+        merged["play_videos_in_app"] = bool(merged["play_videos_in_app"])
+        merged["eq_enabled"] = bool(merged["eq_enabled"])
+        merged["loudness_norm_enabled"] = bool(merged["loudness_norm_enabled"])
+        merged["lyrics_auto_fetch"] = bool(merged["lyrics_auto_fetch"])
+        merged["ytdlp_prefer_external_binary"] = bool(merged["ytdlp_prefer_external_binary"])
         merged["local_music_dir"] = str(merged["local_music_dir"] or "").strip()
         merged["audio_output_device_id"] = str(merged["audio_output_device_id"] or "").strip()
         merged["subtitle_langs"] = str(merged["subtitle_langs"] or "vi,en").strip() or "vi,en"
         merged["video_download_dir"] = str(merged["video_download_dir"] or "").strip()
         merged["cookies_file"] = str(merged["cookies_file"] or "").strip()
+        preset = str(merged["eq_preset"] or "flat").strip().lower()
+        merged["eq_preset"] = preset if (preset in EQ_PRESETS or preset == "custom") else "flat"
+        raw_bands = merged["eq_bands_db"]
+        if isinstance(raw_bands, (list, tuple)) and len(raw_bands) == len(EQ_FREQUENCIES_HZ):
+            cleaned_bands: list[float] = []
+            for val in raw_bands:
+                try:
+                    cleaned_bands.append(max(-12.0, min(12.0, float(val))))
+                except (TypeError, ValueError):
+                    cleaned_bands.append(0.0)
+            merged["eq_bands_db"] = cleaned_bands
+        else:
+            merged["eq_bands_db"] = [0.0] * len(EQ_FREQUENCIES_HZ)
+        try:
+            merged["loudness_target_lufs"] = max(-24.0, min(-8.0, float(merged["loudness_target_lufs"])))
+        except (TypeError, ValueError):
+            merged["loudness_target_lufs"] = defaults["loudness_target_lufs"]
+        for coord_key in ("mini_player_pos_x", "mini_player_pos_y"):
+            val = merged[coord_key]
+            if val is None or val == "":
+                merged[coord_key] = None
+            else:
+                try:
+                    merged[coord_key] = int(val)
+                except (TypeError, ValueError):
+                    merged[coord_key] = None
         try:
             merged["volume"] = max(0, min(100, int(merged["volume"])))
         except (TypeError, ValueError):

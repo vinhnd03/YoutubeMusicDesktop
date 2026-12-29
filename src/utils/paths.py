@@ -149,3 +149,17 @@ def get_deno_path() -> Optional[Path]:
     if which_deno:
         return Path(which_deno).resolve()
     return None
+
+
+def get_external_ytdlp_path(app_data_dir: Path) -> Path:
+    """Return writable path for user-updated standalone yt-dlp executable."""
+    exe_name = "yt-dlp.exe" if os.name == "nt" else "yt-dlp"
+    return Path(app_data_dir) / "bin" / exe_name
+
+
+def get_lyrics_cache_dir(app_data_dir: Path) -> Path:
+    """Return writable cache directory for fetched lyrics files."""
+    cache_dir = Path(app_data_dir) / "lyrics_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir
+

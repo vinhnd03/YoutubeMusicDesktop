@@ -10,14 +10,14 @@ _CATALOGS: dict[str, dict[str, str]] = {
     "en": STRINGS_EN,
 }
 
-_current_language = "vi"
+_current_language = "en"
 
 
 def set_language(lang: str) -> str:
-    """Set active UI language ('vi' or 'en'); falls back to 'vi' for unknown values."""
+    """Set active UI language ('en' or 'vi'); falls back to 'en' for unknown values."""
     global _current_language
-    normalized = str(lang or "vi").strip().lower()
-    _current_language = normalized if normalized in _CATALOGS else "vi"
+    normalized = str(lang or "en").strip().lower()
+    _current_language = normalized if normalized in _CATALOGS else "en"
     return _current_language
 
 
@@ -26,9 +26,11 @@ def get_language() -> str:
 
 
 def tr(key: str, **kwargs: object) -> str:
-    """Look up localized string with fallback current_lang -> vi -> key."""
-    catalog = _CATALOGS.get(_current_language, STRINGS_VI)
+    """Look up localized string with fallback current_lang -> en -> vi -> key."""
+    catalog = _CATALOGS.get(_current_language, STRINGS_EN)
     template = catalog.get(key)
+    if template is None:
+        template = STRINGS_EN.get(key)
     if template is None:
         template = STRINGS_VI.get(key, key)
     if kwargs:

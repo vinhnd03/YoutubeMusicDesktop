@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Optional
+
+from PyQt6.QtCore import QEvent, QSize, Qt, pyqtSignal
+from PyQt6.QtMultimediaWidgets import QVideoWidget
+from PyQt6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from src.i18n import tr
+from src.ui.icons import get_icon, theme_icon_color
+
+
+class VideoStage(QWidget):
+    """Embedded QVideoWidget stage with double-click fullscreen and external fallback."""
+
+    open_external_requested = pyqtSignal(str)
+
+    def __init__(self, theme: str = "dark", parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._theme = theme
+        self._current_path: Optional[Path] = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(8)
+
+        self._frame = QFrame(self)
+        self._frame.setObjectName("previewThumbFrame")
+        frame_layout = QVBoxLayout(self._frame)
+        frame_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.video_widget = QVideoWidget(self._frame)
+        self.video_widget.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
+        self.video_widget.installEventFilter(self)
+        frame_layout.addWidget(self.video_widget)
+
+        self.error_banner = QLabel("", self)
+        self.error_banner.setWordWrap(True)
+        self.error_banner.setObjectName("queueRowMeta")
+        self.error_banner.setProperty("error", "true")
+        self.error_banner.hide()
+
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
+        controls.addStretch()
+
+        self.fullscreen_button = QPushButton(self)
+        self.fullscreen_button.setObjectName("queueToolbarBtn")
+        self.fullscreen_button.setIconSize(QSize(15, 15))
+        self.fullscreen_button.setToolTip(tr("video.fullscreen_tip"))
+        self.fullscreen_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fullscreen_button.clicked.connect(self.toggle_fullscreen)
+
+        self.external_button = QPushButton(tr("video.open_external"), self)
+        self.external_button.setObjectName("queueToolbarBtn")
+        self.external_button.setIconSize(QSize(15, 15))
+        self.external_button.setToolTip(tr("video.open_external_tip"))
+        self.external_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.external_button.clicked.connect(self._emit_external)
+
+        controls.addWidget(self.fullscreen_button)
+        controls.addWidget(self.external_button)
+
+        root.addWidget(self._frame, stretch=1)
+        root.addWidget(self.error_banner)
+        root.addLayout(controls)
+        self.apply_icon_theme(theme)
+
+    def set_current_file(self, file_path: Optional[Path]) -> None:
+        self._current_path = file_path
+        self.external_button.setEnabled(file_path is not None and file_path.is_file())
+        self.error_banner.hide()
+
+    def show_codec_error(self, message: str) -> None:
+        self.error_banner.setText(tr("video.codec_error", error=message))
+        self.error_banner.show()
+
+    def toggle_fullscreen(self) -> None:
+        self.video_widget.setFullScreen(not self.video_widget.isFullScreen())
+
+    def exit_fullscreen(self) -> None:
+        if self.video_widget.isFullScreen():
+            self.video_widget.setFullScreen(False)
+
+    def retranslate_ui(self) -> None:
+        self.fullscreen_button.setToolTip(tr("video.fullscreen_tip"))
+        self.external_button.setText(tr("video.open_external"))
+        self.external_button.setToolTip(tr("video.open_external_tip"))
+
+    def apply_icon_theme(self, theme: str) -> None:
+        self._theme = theme
+        fg = theme_icon_color(theme)
+        self.fullscreen_button.setIcon(get_icon("fullscreen", fg, 15))
+        self.external_button.setIcon(get_icon("external_link", fg, 15))
+
+    def _emit_external(self) -> None:
+        if self._current_path is not None:
+            self.exit_fullscreen()
+            self.open_external_requested.emit(str(self._current_path))
+
+    def eventFilter(self, obj, event):  # type: ignore[override]
+        if obj is self.video_widget:
+            if event.type() == QEvent.Type.MouseButtonDblClick:
+                self.toggle_fullscreen()
+                return True
+            if event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+                if self.video_widget.isFullScreen():
+                    self.video_widget.setFullScreen(False)
+                    return True
+        return super().eventFilter(obj, event)

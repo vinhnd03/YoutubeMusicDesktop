@@ -46,13 +46,13 @@ def test_playlist_preview_marks_downloaded_and_updates_in_place(qtbot) -> None:
     _row2, cb2, _t2, badge2, _btn2 = panel._playlist_row_refs["v2"]
     _row3, cb3, _t3, badge3, _btn3 = panel._playlist_row_refs["v3"]
 
-    assert badge1.text() == "Đã tải"
+    assert badge1.text() == "Saved"
     assert cb1.isChecked() is False
-    assert badge2.text() == "Đang chờ"
+    assert badge2.text() == "Pending"
     assert cb2.isChecked() is True
     assert badge3.isHidden() is True
     assert cb3.isChecked() is True
-    assert panel._playlist_dl_all_btn.text() == "Tải chưa tải (2)"
+    assert panel._playlist_dl_all_btn.text() == "Download remaining (2)"
 
     # Clicking action button on downloaded track emits play_requested, NOT download_requested
     with qtbot.waitSignal(panel.play_requested, timeout=1000) as blocker:
@@ -62,13 +62,13 @@ def test_playlist_preview_marks_downloaded_and_updates_in_place(qtbot) -> None:
     # In-place update when v2 completes keeps the exact same row frame instance!
     panel.set_download_states(downloaded_ids={"v1", "v2"}, downloading_ids=set(), pending_ids=set())
     assert panel._playlist_row_refs["v1"][0] is row1
-    assert badge2.text() == "Đã tải"
+    assert badge2.text() == "Saved"
     assert cb2.isChecked() is False
-    assert panel._playlist_dl_all_btn.text() == "Tải chưa tải (1)"
+    assert panel._playlist_dl_all_btn.text() == "Download remaining (1)"
 
     # All downloaded disables bulk download button
     panel.set_download_states(downloaded_ids={"v1", "v2", "v3"})
-    assert panel._playlist_dl_all_btn.text() == "Đã tải đủ tất cả"
+    assert panel._playlist_dl_all_btn.text() == "All downloaded"
     assert panel._playlist_dl_all_btn.isEnabled() is False
     panel.cleanup()
 
@@ -130,7 +130,7 @@ def test_mainwindow_hides_player_bar_on_now_playing_tab(qtbot, tmp_path: Path) -
     run_migrations(db_path)
     repo = DownloadRepository(db_path)
     cfg_mgr = ConfigManager(tmp_path / "config.json")
-    cfg = AppConfig(download_dir=str(tmp_path / "downloads"))
+    cfg = AppConfig(download_dir=str(tmp_path / "downloads"), lyrics_auto_fetch=False)
     cfg_mgr.save(cfg)
 
     mp3 = tmp_path / "song.mp3"
