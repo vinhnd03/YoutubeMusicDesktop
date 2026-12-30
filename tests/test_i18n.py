@@ -82,4 +82,4 @@ def test_mainwindow_live_retranslate_vi_and_en(qtbot, tmp_path: Path) -> None:
         assert win._tabs.tabText(0) == "Thông tin"
         assert win._tabs.tabText(1) == "Đang phát"
     finally:
-        set_language("vi")
+        set_language("en")

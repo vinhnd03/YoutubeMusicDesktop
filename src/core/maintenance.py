@@ -22,7 +22,7 @@ logger = logging.getLogger("yt_music.maintenance")
 
 _DEFAULT_REPO = "vinhnd03/YoutubeMusicDesktop"
 _RUN_KEY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
-_RUN_VALUE_NAME = "YTMusicDesktop"
+_RUN_VALUE_NAME = "MediaDock"
 
 
 @dataclass
@@ -115,7 +115,7 @@ def check_latest_app_release(
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": f"YTMusicDesktop/{current_version}",
+            "User-Agent": f"MediaDock/{current_version}",
             "Accept": "application/vnd.github+json",
         },
     )

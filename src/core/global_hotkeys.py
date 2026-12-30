@@ -49,7 +49,10 @@ class _WinHotkeyEventFilter(QAbstractNativeEventFilter):
             return False, 0
         if event_type in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
             try:
-                msg = wintypes.MSG.from_address(int(message))
+                addr = int(message)
+                if not addr:
+                    return False, 0
+                msg = wintypes.MSG.from_address(addr)
                 if msg.message == _WM_HOTKEY:
                     owner._dispatch_hotkey_id(int(msg.wParam))
                     return True, 0

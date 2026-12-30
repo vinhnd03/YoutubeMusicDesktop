@@ -357,7 +357,7 @@ class AudioPlayer(QObject):
         else:
             self._player.stop()
 
-    def stop_and_unload(self, emit_clear: bool = True) -> None:
+    def stop_and_unload(self, emit_clear: bool = True, flush_events: bool = True) -> None:
         """Stop playback and clear source URL to release OS file locks on Windows."""
         self._pending_resume_seek_ms = None
         self._eq_engine.stop_and_unload()
@@ -367,7 +367,8 @@ class AudioPlayer(QObject):
         self._current_path = None
         self._current_track = None
         self._is_streaming = False
-        QCoreApplication.processEvents()
+        if flush_events:
+            QCoreApplication.processEvents()
         if emit_clear:
             self.position_changed.emit(0)
             self.duration_changed.emit(0)

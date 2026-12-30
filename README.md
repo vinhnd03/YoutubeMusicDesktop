@@ -1,4 +1,4 @@
-# YouTube Music Desktop
+# MediaDock
 
 **English** | [Tiếng Việt](./README.vi.md)
 
@@ -38,9 +38,9 @@ A Windows desktop application for downloading, organizing, and playing music and
 │   ├── resources/           # App icon, default cover, UI assets
 │   ├── ui/                  # MainWindow, widgets, icons, Dark/Light QSS themes
 │   └── utils/               # Paths, logging, filename sanitization, file operations
-├── tests/                   # Automated pytest test suite (24 test files)
+├── tests/                   # Automated pytest test suite (35 test files)
 ├── tool/                    # Local binaries directory (binaries are git-ignored)
-├── build.spec               # PyInstaller spec (YTMusicDesktop.exe)
+├── build.spec               # PyInstaller spec (MediaDock.exe)
 ├── build.ps1 / build.bat    # Local build scripts (preserves portable user data in dist\)
 ├── release.ps1              # Clean shareable release builder + zip + SHA-256
 ├── HUONG_DAN.txt            # Vietnamese portable end-user guide
@@ -88,7 +88,7 @@ See [tool/README.md](./tool/README.md) for manual setup instructions. Binaries u
 
 ## Configuration (`config.json`)
 
-The app runs in **portable mode** and automatically generates `config.json`, `app.db`, `downloads\`, and `logs\app.log` beside `main.py` (or beside `YTMusicDesktop.exe`).
+The app runs in **portable mode** and automatically generates `config.json`, `app.db`, `downloads\`, and `logs\app.log` beside `main.py` (or beside `MediaDock.exe`).
 
 | Key | Description | Default |
 |---|---|---|
@@ -114,7 +114,7 @@ The app runs in **portable mode** and automatically generates `config.json`, `ap
 
 ## Building & Packaging (Windows `.exe`)
 
-### Local Build (`dist\YTMusicDesktop\`)
+### Local Build (`dist\MediaDock\`)
 
 Preserves existing portable user data (`app.db`, `config.json`, `downloads\`, `logs\`) across rebuilds:
 
@@ -130,7 +130,7 @@ Available flags: `-Clean`, `-ResetData`, `-SkipTests`, `-Launch`.
 Builds an isolated bundle with no personal data, copies `HUONG_DAN.txt`, `GUIDE_EN.txt`, `LICENSE`, and `THIRD_PARTY_NOTICES.md`, and creates a `.zip` archive plus `.sha256` checksum:
 
 ```powershell
-.\release.ps1 -Version 1.0.4
+.\release.ps1 -Version 1.0.5
 ```
 
 ## Beginner Cookie Setup (Optional)

@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for YouTube Music Desktop (Windows).
+"""PyInstaller spec for MediaDock (Windows).
 
 Build command:
     .venv\\Scripts\\pyinstaller.exe build.spec --noconfirm
@@ -32,6 +32,7 @@ a = Analysis(
     datas=datas,
     hiddenimports=[
         "mutagen.id3",
+        "PyQt6.QtSvg",
         "yt_dlp",
         "yt_dlp_ejs",
     ],
@@ -52,7 +53,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="YTMusicDesktop",
+    name="MediaDock",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -68,5 +69,5 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=False,
-    name="YTMusicDesktop",
+    name="MediaDock",
 )

@@ -171,9 +171,9 @@ def apply_theme(app: QApplication, theme: str) -> None:
     qss_path = get_style_path(theme)
     if qss_path.is_file():
         qss = qss_path.read_text(encoding="utf-8")
-        check_url = get_resource_path("ui_check_white.png").as_posix()
-        chev_down = get_resource_path(f"ui_chevron_down_{theme}.png").as_posix()
-        chev_up = get_resource_path(f"ui_chevron_up_{theme}.png").as_posix()
+        check_url = get_resource_path("ui_check_white.svg").as_posix()
+        chev_down = get_resource_path(f"ui_chevron_down_{theme}.svg").as_posix()
+        chev_up = get_resource_path(f"ui_chevron_up_{theme}.svg").as_posix()
         qss = (
             qss.replace("{{CHECK_ICON}}", check_url)
             .replace("{{CHEVRON_DOWN}}", chev_down)
@@ -233,6 +233,7 @@ class MainWindow(QMainWindow):
         self._welcome_pending = bool(show_welcome)
         self._force_quit = False
         self._shutdown_done = False
+        self._repos_closed = False
 
         # Debounce config.json disk writes while dragging the volume slider.
         self._volume_save_timer = QTimer(self)
@@ -322,7 +323,7 @@ class MainWindow(QMainWindow):
         hero_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self._brand_mark = _BrandMark(theme=self._config.theme, parent=self._hero_header)
-        self._hero_title = QLabel("YouTube Music Desktop", self._hero_header)
+        self._hero_title = QLabel(tr("app.title"), self._hero_header)
         self._hero_title.setObjectName("landingTitle")
         self._hero_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._hero_subtitle = QLabel(
@@ -435,8 +436,8 @@ class MainWindow(QMainWindow):
         self._mini_player = MiniPlayerWindow(
             theme=self._config.theme,
             always_on_top=self._config.mini_player_always_on_top,
+            initial_volume=self._config.volume,
         )
-        self._mini_player.update_volume(self._config.volume)
         self._tray = TrayController(parent=self)
         self._tray.update_window_visible(True)
 
@@ -446,7 +447,7 @@ class MainWindow(QMainWindow):
     def _make_landing_chip(self, label: str, icon_name: str) -> QPushButton:
         btn = QPushButton(label, self._landing_nav_row)
         btn.setObjectName("landingChip")
-        btn.setIconSize(QSize(15, 15))
+        btn.setIconSize(QSize(16, 16))
         btn.setIcon(get_icon(icon_name, theme_icon_color(self._config.theme), 16))
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         return btn
@@ -855,12 +856,21 @@ class MainWindow(QMainWindow):
         self._now_playing_panel.lyrics_refresh_requested.connect(lambda: self._start_lyrics_fetch(force=True))
         self._now_playing_panel.lyrics_manual_loaded.connect(self._on_manual_lyrics_loaded)
 
+        # Video Stage fullscreen/direct keyboard shortcuts
+        video_stage = self._now_playing_panel.video_stage
+        video_stage.toggle_play_requested.connect(self._player.toggle_play_pause)
+        video_stage.seek_relative_requested.connect(self._player.seek_relative)
+        video_stage.seek_fraction_requested.connect(self._seek_to_fraction)
+        video_stage.toggle_mute_requested.connect(self._player_bar.toggle_mute)
+        video_stage.volume_delta_requested.connect(self._adjust_volume)
+        video_stage.relative_track_requested.connect(self._play_relative_track)
+
         # Mini Player <-> Player / MainWindow
         self._mini_player.play_pause_clicked.connect(self._player.toggle_play_pause)
         self._mini_player.prev_clicked.connect(lambda: self._play_relative_track(-1))
         self._mini_player.next_clicked.connect(lambda: self._play_relative_track(1))
         self._mini_player.seek_requested.connect(self._player.seek)
-        self._mini_player.mute_clicked.connect(self._player_bar.toggle_mute)
+        self._mini_player.volume_changed.connect(self._on_volume_changed)
         self._mini_player.expand_requested.connect(self._expand_from_mini_player)
         self._mini_player.hide_requested.connect(self._hide_mini_player)
         self._mini_player.always_on_top_toggled.connect(self._on_mini_always_on_top_toggled)
@@ -871,7 +881,7 @@ class MainWindow(QMainWindow):
         self._sleep_timer.remaining_changed.connect(self._mini_player.update_sleep_remaining)
         self._sleep_timer.expired.connect(self._on_sleep_timer_expired)
 
-        # System Tray
+        # System Tray (defer quit so the tray QMenu unwinds cleanly before shutdown)
         self._tray.toggle_window_requested.connect(self._toggle_window_from_tray)
         self._tray.mini_player_requested.connect(self._open_mini_player)
         self._tray.play_pause_requested.connect(self._player.toggle_play_pause)
@@ -879,7 +889,7 @@ class MainWindow(QMainWindow):
         self._tray.prev_requested.connect(lambda: self._play_relative_track(-1))
         self._tray.sleep_minutes_requested.connect(self._set_sleep_minutes)
         self._tray.sleep_custom_requested.connect(self._prompt_custom_sleep_timer)
-        self._tray.quit_requested.connect(self.quit_app)
+        self._tray.quit_requested.connect(lambda: QTimer.singleShot(0, self.quit_app))
 
         # Global Win32 Hotkeys
         self._hotkeys.action_triggered.connect(self._on_global_hotkey_action)
@@ -905,11 +915,20 @@ class MainWindow(QMainWindow):
         toggle_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
         toggle_shortcut.activated.connect(self._shortcut_toggle_play)
 
+        toggle_k_shortcut = QShortcut(QKeySequence(Qt.Key.Key_K), self)
+        toggle_k_shortcut.activated.connect(self._shortcut_toggle_play)
+
         back_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Left), self)
         back_shortcut.activated.connect(lambda: self._shortcut_seek(-5000))
 
         fwd_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Right), self)
         fwd_shortcut.activated.connect(lambda: self._shortcut_seek(5000))
+
+        back_j_shortcut = QShortcut(QKeySequence(Qt.Key.Key_J), self)
+        back_j_shortcut.activated.connect(lambda: self._shortcut_seek(-10000))
+
+        fwd_l_shortcut = QShortcut(QKeySequence(Qt.Key.Key_L), self)
+        fwd_l_shortcut.activated.connect(lambda: self._shortcut_seek(10000))
 
         prev_shortcut = QShortcut(QKeySequence("Ctrl+Left"), self)
         prev_shortcut.activated.connect(lambda: self._shortcut_relative_track(-1))
@@ -917,8 +936,21 @@ class MainWindow(QMainWindow):
         next_shortcut = QShortcut(QKeySequence("Ctrl+Right"), self)
         next_shortcut.activated.connect(lambda: self._shortcut_relative_track(1))
 
+        prev_shift_shortcut = QShortcut(QKeySequence("Shift+P"), self)
+        prev_shift_shortcut.activated.connect(lambda: self._shortcut_relative_track(-1))
+
+        next_shift_shortcut = QShortcut(QKeySequence("Shift+N"), self)
+        next_shift_shortcut.activated.connect(lambda: self._shortcut_relative_track(1))
+
         mute_shortcut = QShortcut(QKeySequence(Qt.Key.Key_M), self)
         mute_shortcut.activated.connect(self._shortcut_toggle_mute)
+
+        fullscreen_shortcut = QShortcut(QKeySequence(Qt.Key.Key_F), self)
+        fullscreen_shortcut.activated.connect(self._shortcut_toggle_fullscreen)
+
+        for digit in range(10):
+            digit_sc = QShortcut(QKeySequence(str(digit)), self)
+            digit_sc.activated.connect(lambda d=digit: self._shortcut_seek_fraction(d / 10.0))
 
         for key, handler in (
             (Qt.Key.Key_MediaPlay, self._player.toggle_play_pause),
@@ -933,7 +965,39 @@ class MainWindow(QMainWindow):
 
     def _is_text_input_focused(self) -> bool:
         focused = QApplication.focusWidget()
-        return focused is not None and focused.inherits("QLineEdit")
+        if focused is None:
+            return False
+        return any(
+            focused.inherits(cls)
+            for cls in ("QLineEdit", "QTextEdit", "QPlainTextEdit", "QAbstractSpinBox")
+        )
+
+    def _is_nav_widget_focused(self) -> bool:
+        focused = QApplication.focusWidget()
+        if focused is None:
+            return False
+        return any(
+            focused.inherits(cls)
+            for cls in ("QAbstractItemView", "QComboBox", "QSlider", "QAbstractSpinBox")
+        )
+
+    def _is_video_active(self) -> bool:
+        track = self._player.current_track
+        if track is not None and track.media_type == "video":
+            return True
+        path = self._player.current_path
+        if path is not None and path.suffix.lower() in (".mp4", ".mkv", ".webm"):
+            return True
+        return self._now_playing_panel.stage_stack.currentIndex() == 1
+
+    def _seek_to_fraction(self, fraction: float) -> None:
+        duration = self._player.duration_ms()
+        if duration > 0:
+            clamped = max(0.0, min(0.99, float(fraction)))
+            self._player.seek(int(duration * clamped))
+
+    def _adjust_volume(self, delta: int) -> None:
+        self._on_volume_changed(self._player.volume() + int(delta))
 
     def _shortcut_toggle_play(self) -> None:
         if not self._is_text_input_focused():
@@ -943,6 +1007,10 @@ class MainWindow(QMainWindow):
         if not self._is_text_input_focused():
             self._player.seek_relative(delta_ms)
 
+    def _shortcut_seek_fraction(self, fraction: float) -> None:
+        if not self._is_text_input_focused() and self._is_video_active():
+            self._seek_to_fraction(fraction)
+
     def _shortcut_relative_track(self, direction: int) -> None:
         if not self._is_text_input_focused():
             self._play_relative_track(direction)
@@ -950,6 +1018,37 @@ class MainWindow(QMainWindow):
     def _shortcut_toggle_mute(self) -> None:
         if not self._is_text_input_focused():
             self._player_bar.toggle_mute()
+
+    def _shortcut_adjust_volume(self, delta: int) -> None:
+        if not self._is_text_input_focused() and not self._is_nav_widget_focused() and self._is_video_active():
+            self._adjust_volume(delta)
+
+    def keyPressEvent(self, event) -> None:  # type: ignore[override]
+        # Handle Up/Down here instead of WindowShortcut so lists/tables/combos keep normal navigation.
+        mods = event.modifiers()
+        if not (mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
+            if event.key() == Qt.Key.Key_Up:
+                if not self._is_text_input_focused() and not self._is_nav_widget_focused() and self._is_video_active():
+                    self._adjust_volume(5)
+                    event.accept()
+                    return
+            elif event.key() == Qt.Key.Key_Down:
+                if not self._is_text_input_focused() and not self._is_nav_widget_focused() and self._is_video_active():
+                    self._adjust_volume(-5)
+                    event.accept()
+                    return
+        super().keyPressEvent(event)
+
+    def _shortcut_toggle_fullscreen(self) -> None:
+        if self._is_text_input_focused():
+            return
+        video_stage = self._now_playing_panel.video_stage
+        if video_stage.is_fullscreen():
+            video_stage.exit_fullscreen()
+            return
+        if self._is_video_active():
+            self._tabs.setCurrentWidget(self._now_playing_panel)
+            video_stage.toggle_fullscreen()
 
     def _on_queue_changed(self, tasks: list) -> None:
         self._queue_panel.set_tasks(tasks)
@@ -2117,6 +2216,7 @@ class MainWindow(QMainWindow):
 
     def retranslate_ui(self) -> None:
         self.setWindowTitle(tr("app.title"))
+        self._hero_title.setText(tr("app.title"))
         self._hero_subtitle.setText(tr("landing.subtitle"))
         q_count = len(self._queue.tasks)
         self._chip_queue.setText(tr("tab.queue_count", count=q_count) if q_count else tr("tab.queue"))
@@ -2152,7 +2252,7 @@ class MainWindow(QMainWindow):
             self._save_playback_session()
 
     def _save_playback_session(self) -> None:
-        if not self._config.resume_last_track:
+        if self._repos_closed or not self._config.resume_last_track:
             return
         track = self._player.current_track
         path = self._player.current_path
@@ -2429,6 +2529,18 @@ class MainWindow(QMainWindow):
             self.activateWindow()
             self._tray.update_window_visible(True)
 
+    def restore_from_activation(self) -> None:
+        """Bring the active window (Mini Player or MainWindow) to front on secondary launch."""
+        if self._mini_player.isVisible():
+            self._mini_player.showNormal()
+            self._mini_player.raise_()
+            self._mini_player.activateWindow()
+            return
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        self._tray.update_window_visible(True)
+
     def _on_global_hotkey_action(self, action: str) -> None:
         if action == "play_pause":
             self._player.toggle_play_pause()
@@ -2666,7 +2778,7 @@ class MainWindow(QMainWindow):
         self._sleep_timer.cancel()
         self._clipboard_watcher.stop()
         self._hotkeys.unregister_all()
-        self._tray.hide()
+        self._tray.cleanup()
         self._mini_player.close()
         self._mini_player.deleteLater()
         self._welcome_overlay.stop_immediately()
@@ -2678,8 +2790,9 @@ class MainWindow(QMainWindow):
         if self._volume_save_timer.isActive():
             self._volume_save_timer.stop()
             self._config_manager.save(self._config)
+        # Stop & unload BEFORE detaching QVideoWidget to avoid Qt 6.12 FFmpeg backend deadlock.
+        self._player.stop_and_unload(flush_events=False)
         self._player.set_video_output(None)
-        self._player.stop_and_unload()
         if self._lyrics_worker is not None and self._lyrics_worker.isRunning():
             self._lyrics_worker.request_cancel()
         for worker in (
@@ -2700,6 +2813,7 @@ class MainWindow(QMainWindow):
                         pass
                     self._detached_workers.append(worker)
         self._queue.shutdown(timeout_ms=3000)
+        self._repos_closed = True
         self._state_repo.close()
         self._playlist_repo.close()
         self._repo.close()

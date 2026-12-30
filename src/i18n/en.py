@@ -2,7 +2,7 @@ from __future__ import annotations
 
 STRINGS_EN: dict[str, str] = {
     # App & Common
-    "app.title": "YouTube Music Desktop",
+    "app.title": "MediaDock",
     "common.all": "All",
     "common.music": "Music",
     "common.video": "Video",
@@ -601,7 +601,7 @@ STRINGS_EN: dict[str, str] = {
     "mini.no_track": "No track",
 
     # System Tray
-    "tray.tooltip": "YouTube Music Desktop",
+    "tray.tooltip": "MediaDock",
     "tray.no_track": "Nothing playing",
     "tray.show_window": "Show Window",
     "tray.hide_window": "Hide to Tray",
@@ -612,12 +612,12 @@ STRINGS_EN: dict[str, str] = {
     "tray.sleep_menu": "Sleep Timer",
     "tray.quit": "Quit",
     "tray.hidden_title": "Running in background",
-    "tray.hidden_msg": "YouTube Music Desktop is still playing in the system tray. Right-click the tray icon to quit.",
+    "tray.hidden_msg": "MediaDock is still playing in the system tray. Right-click the tray icon to quit.",
 
     # Video Stage
     "video.open_external": "Open externally",
     "video.open_external_tip": "Open this video in your default Windows player",
-    "video.fullscreen_tip": "Toggle fullscreen (double-click or Esc to exit)",
+    "video.fullscreen_tip": "Toggle fullscreen (F, double-click, or Esc to exit)",
     "video.codec_error": "In-app playback could not decode this video: {error}",
 
     # Equalizer & Loudness

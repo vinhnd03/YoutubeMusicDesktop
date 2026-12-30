@@ -1087,13 +1087,107 @@ QListWidget#playlistListWidget::item {
     border-radius: 4px;
 }
 
-/* Floating Mini Player */
+/* Floating Mini Player — Option C Glass Card */
 QWidget#miniPlayerWindow {
     background-color: transparent;
 }
 
 QFrame#miniPlayerCard {
-    background-color: #171b24;
-    border: 1px solid #323c4e;
-    border-radius: 12px;
+    background-color: transparent;
+    border: none;
+}
+
+QLabel#miniTitleLabel {
+    font-size: 13px;
+    font-weight: 700;
+    color: #f8fafc;
+}
+
+QLabel#miniMetaLabel {
+    font-size: 12px;
+    color: #cbd5e1;
+}
+
+QLabel#miniTimeLabel {
+    font-size: 11px;
+    color: #94a3b8;
+}
+
+QPushButton#miniWinButton {
+    padding: 0px;
+    min-height: 0px;
+    background-color: transparent;
+    border: none;
+    border-radius: 6px;
+}
+
+QPushButton#miniWinButton:hover {
+    background-color: rgba(255, 255, 255, 26);
+}
+
+QPushButton#miniWinButton:pressed {
+    background-color: rgba(255, 255, 255, 40);
+}
+
+QPushButton#miniWinButton[active="true"] {
+    background-color: rgba(96, 165, 250, 38);
+}
+
+QPushButton#miniPlayButton {
+    padding: 0px;
+    background-color: #2563eb;
+    border: 0px solid transparent;
+    border-radius: 16px;
+    min-width: 32px;
+    max-width: 32px;
+    min-height: 32px;
+    max-height: 32px;
+}
+
+QPushButton#miniPlayButton:hover {
+    background-color: #3b82f6;
+}
+
+QPushButton#miniPlayButton:pressed {
+    background-color: #1d4ed8;
+}
+
+QSlider#miniSeekSlider::groove:horizontal {
+    height: 4px;
+    background: rgba(148, 163, 184, 70);
+    border-radius: 2px;
+}
+
+QSlider#miniSeekSlider::sub-page:horizontal {
+    background: #3b82f6;
+    border-radius: 2px;
+}
+
+QSlider#miniSeekSlider::handle:horizontal {
+    background: #f8fafc;
+    border: 1px solid #3b82f6;
+    width: 10px;
+    height: 10px;
+    margin: -3px 0;
+    border-radius: 5px;
+}
+
+QSlider#miniVolumeSlider::groove:horizontal {
+    height: 3px;
+    background: rgba(148, 163, 184, 65);
+    border-radius: 1px;
+}
+
+QSlider#miniVolumeSlider::sub-page:horizontal {
+    background: #cbd5e1;
+    border-radius: 1px;
+}
+
+QSlider#miniVolumeSlider::handle:horizontal {
+    background: #e2e8f0;
+    border: none;
+    width: 9px;
+    height: 9px;
+    margin: -3px 0;
+    border-radius: 4px;
 }

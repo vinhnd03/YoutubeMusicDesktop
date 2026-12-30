@@ -1,22 +1,22 @@
 ========================================================
-  YouTube Music Desktop v1.0.4 (Windows 64-bit Portable)
+  MediaDock v1.0.5 (Windows 64-bit Portable)
   (Vietnamese version: HUONG_DAN.txt)
 ========================================================
 
 1. HOW TO RUN
 --------------------------------------------------------
-- Extract the ENTIRE "YTMusicDesktop" folder to a writable
-  location (e.g., D:\Apps\YTMusicDesktop or Desktop\YTMusicDesktop).
+- Extract the ENTIRE "MediaDock" folder to a writable
+  location (e.g., D:\Apps\MediaDock or Desktop\MediaDock).
 - DO NOT place it inside C:\Program Files\ (the app needs write
   permission to store settings, history, cached lyrics, and downloads).
-- DO NOT copy only YTMusicDesktop.exe — keep the "_internal" folder
+- DO NOT copy only MediaDock.exe — keep the "_internal" folder
   alongside it.
-- Launch "YTMusicDesktop.exe" to start using the app.
+- Launch "MediaDock.exe" to start using the app.
 
   (No need to install Python, FFmpeg, Node.js, or Deno — all
    required components are bundled inside.)
 
-2. HIGHLIGHTS (v1.0.4)
+2. HIGHLIGHTS (v1.0.5)
 --------------------------------------------------------
 - Default language: English (switch to Tiếng Việt anytime in Settings).
 - Default quality: Best (MP3 320 kbps & Video Best available).
@@ -24,7 +24,7 @@
 - Global Media Hotkeys (Play/Pause/Next/Prev/Stop) working while gaming
   or using other apps (configurable in Settings).
 - Automatically saves last track & playback position on exit (resumes paused).
-- In-app video playback with balanced widescreen layout (13:7), double-click fullscreen, Fullscreen button, and external player fallback.
+- In-app video playback with balanced widescreen layout (13:7), double-click fullscreen, Fullscreen button, keyboard shortcuts (Space/K, Left/Right, J/L, F, Esc, M, Up/Down, 0-9) including in fullscreen, and external player fallback.
 - Automatically loads track descriptions & full metadata for single videos, playlists, and search results (click any track title in a playlist to inspect details).
 - One-click YouTube sign-in & cookie export (strictly keeps ONLY essential YouTube/Google auth cookies, filters tracking/expired/unrelated cookies) with a beginner guide.
 - Synchronized Lyrics (sidecar .lrc/.vtt/.srt, YouTube subtitles, LRCLIB API).
@@ -78,7 +78,7 @@ returns HTTP 429, or for private / members-only videos.
 
 5. WHERE IS YOUR PERSONAL DATA STORED?
 --------------------------------------------------------
-The app runs in Portable mode next to YTMusicDesktop.exe:
+The app runs in Portable mode next to MediaDock.exe:
   - config.json      (application settings)
   - app.db           (history, playlists, resume positions, loudness cache)
   - cookies.txt      (minimal YouTube cookies, only created if signed in)

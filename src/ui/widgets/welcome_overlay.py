@@ -235,7 +235,7 @@ class WelcomeOverlay(QWidget):
             painter.setFont(title_font)
             painter.setPen(title_color)
             title_rect = QRectF(cx - 280.0, cy + 58.0 + lift_y, 560.0, 48.0)
-            painter.drawText(title_rect, Qt.AlignmentFlag.AlignCenter, "YouTube Music Desktop")
+            painter.drawText(title_rect, Qt.AlignmentFlag.AlignCenter, tr("app.title"))
 
             # Subtitle
             if progress < 0.72:

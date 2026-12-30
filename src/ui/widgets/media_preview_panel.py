@@ -1215,7 +1215,7 @@ class MediaPreviewPanel(QWidget):
             return
         self._detail_title_lbl.setText(track.title)
         if self._detail_artist_lbl is not None:
-            self._detail_artist_lbl.setText(track.artist or tr("preview.unknown_channel"))
+            self._detail_artist_lbl.setText(track.artist or tr("preview.unknown_artist"))
         if self._detail_meta_lbl is not None:
             parts = [f"ID: {track.video_id}"]
             if track.duration_sec > 0:
@@ -1224,7 +1224,7 @@ class MediaPreviewPanel(QWidget):
             if est:
                 parts.append(format_file_size(est))
             if track.view_count is not None:
-                parts.append(f"{track.view_count:,} views")
+                parts.append(tr("preview.views", val=track.view_count))
             if track.upload_date and len(track.upload_date) == 8:
                 d = track.upload_date
                 parts.append(f"{d[0:4]}-{d[4:6]}-{d[6:8]}")

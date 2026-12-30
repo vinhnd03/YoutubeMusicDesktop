@@ -1,4 +1,4 @@
-"""YouTube Music Desktop application package."""
+"""MediaDock application package."""
 
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.0.5"
 

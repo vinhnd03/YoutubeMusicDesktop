@@ -1,15 +1,15 @@
 <#
 .SYNOPSIS
-    Build YouTube Music Desktop into dist\YTMusicDesktop\ using PyInstaller.
+    Build MediaDock into dist\MediaDock\ using PyInstaller.
 
 .DESCRIPTION
     Checks prerequisites, optionally runs pytest, backs up portable user data
-    inside dist\YTMusicDesktop\ (if present), rebuilds from build.spec, and
+    inside dist\MediaDock\ (if present), rebuilds from build.spec, and
     restores the user data so future rebuilds do not wipe history or downloads.
 
 .PARAMETER Clean
     Remove build\ and dist\ before running PyInstaller (portable user data in
-    dist\YTMusicDesktop\ is still preserved unless -ResetData is also passed).
+    dist\MediaDock\ is still preserved unless -ResetData is also passed).
 
 .PARAMETER ResetData
     Do not preserve app.db, config.json, downloads\, or logs\ when cleaning.
@@ -18,7 +18,7 @@
     Skip running pytest before building.
 
 .PARAMETER Launch
-    Start dist\YTMusicDesktop\YTMusicDesktop.exe after a successful build.
+    Start dist\MediaDock\MediaDock.exe after a successful build.
 #>
 [CmdletBinding()]
 param(
@@ -37,8 +37,8 @@ $PytestExe = Join-Path $ProjectRoot ".venv\Scripts\pytest.exe"
 $SpecFile = Join-Path $ProjectRoot "build.spec"
 $BuildDir = Join-Path $ProjectRoot "build"
 $DistDir = Join-Path $ProjectRoot "dist"
-$AppDistDir = Join-Path $DistDir "YTMusicDesktop"
-$ExePath = Join-Path $AppDistDir "YTMusicDesktop.exe"
+$AppDistDir = Join-Path $DistDir "MediaDock"
+$ExePath = Join-Path $AppDistDir "MediaDock.exe"
 $ToolDir = Join-Path $ProjectRoot "tool"
 $BackupDir = Join-Path $ProjectRoot ".build_data_backup"
 $UserDataItems = @("app.db", "app.db-wal", "app.db-shm", "config.json", "download", "downloads", "logs")
@@ -95,9 +95,9 @@ try {
         throw "Spec file not found at $SpecFile."
     }
 
-    $running = @(Get-Process -Name "YTMusicDesktop" -ErrorAction SilentlyContinue)
+    $running = @(Get-Process -Name "MediaDock" -ErrorAction SilentlyContinue)
     if ($running.Count -gt 0) {
-        throw "YTMusicDesktop.exe is currently running. Close it before building."
+        throw "MediaDock.exe is currently running. Close it before building."
     }
 
     $ffmpegPath = Join-Path $ToolDir "ffmpeg.exe"
@@ -144,7 +144,7 @@ try {
             }
         }
         if ($existingData.Count -gt 0) {
-            Write-Info "Backing up portable user data from dist\YTMusicDesktop\..."
+            Write-Info "Backing up portable user data from dist\MediaDock\..."
             if (Test-Path $BackupDir) {
                 throw "Backup directory already exists at $BackupDir. Remove or inspect it first."
             }
@@ -192,7 +192,7 @@ try {
     Write-Ok "Build completed in ${elapsedText}s: $ExePath"
 
     if ($Launch) {
-        Write-Info "Launching YTMusicDesktop.exe..."
+        Write-Info "Launching MediaDock.exe..."
         Start-Process -FilePath $ExePath -WorkingDirectory $AppDistDir | Out-Null
     }
 

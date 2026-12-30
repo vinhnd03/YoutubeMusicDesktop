@@ -1,22 +1,22 @@
 ========================================================
-  YouTube Music Desktop v1.0.4 (Windows 64-bit Portable)
+  MediaDock v1.0.5 (Windows 64-bit Portable)
   (English version: GUIDE_EN.txt)
 ========================================================
 
 1. CÁCH CHẠY ỨNG DỤNG
 --------------------------------------------------------
-- Giải nén TOÀN BỘ thư mục "YTMusicDesktop" ra nơi có quyền ghi
-  (ví dụ: D:\Apps\YTMusicDesktop hoặc Desktop\YTMusicDesktop).
+- Giải nén TOÀN BỘ thư mục "MediaDock" ra nơi có quyền ghi
+  (ví dụ: D:\Apps\MediaDock hoặc Desktop\MediaDock).
 - KHÔNG đặt trong C:\Program Files\ (ứng dụng cần quyền ghi để lưu
   cấu hình, lịch sử, lời bài hát cache và file tải về cạnh file .exe).
-- KHÔNG chỉ copy riêng file YTMusicDesktop.exe — phải giữ nguyên
+- KHÔNG chỉ copy riêng file MediaDock.exe — phải giữ nguyên
   thư mục "_internal" đi kèm.
-- Mở "YTMusicDesktop.exe" để sử dụng.
+- Mở "MediaDock.exe" để sử dụng.
 
   (Không cần cài Python, FFmpeg, Node.js hay Deno — mọi thành phần
    đã được đóng gói sẵn bên trong.)
 
-2. TÍNH NĂNG NỔI BẬT (v1.0.4)
+2. TÍNH NĂNG NỔI BẬT (v1.0.5)
 --------------------------------------------------------
 - Ngôn ngữ mặc định: English (đổi sang Tiếng Việt trong Cài đặt).
 - Chất lượng tải mặc định tốt nhất: MP3 320 kbps & Video Best.
@@ -24,7 +24,7 @@
 - Phím tắt Media toàn cục (Play/Pause/Next/Prev/Stop) hoạt động cả khi
   bạn đang chơi game hay làm việc ở cửa sổ khác (tùy chọn trong Cài đặt).
 - Tự động lưu bài & thời gian đang nghe khi tắt app (mở lại ở chế độ Tạm dừng).
-- Phát video trực tiếp ngay trong app với bố cục widescreen cân đối (13:7), double-click toàn màn hình, có nút Toàn màn hình & mở ngoài.
+- Phát video trực tiếp ngay trong app với bố cục widescreen cân đối (13:7), double-click/F toàn màn hình, hỗ trợ phím tắt phát/dừng/tua/âm lượng (Space/K, Trái/Phải, J/L, F, Esc, M, Lên/Xuống, 0-9) ngay cả khi đang full screen, và nút mở ngoài.
 - Tự động tải mô tả (description) & thông tin chi tiết khi nhập link đơn, playlist hoặc từ khóa tìm kiếm (nhấp vào tiêu đề bài hát trong playlist để xem chi tiết).
 - Đăng nhập & xuất cookie YouTube 1 chạm (tự động lọc CHỈ giữ cookie cần thiết, bỏ cookie theo dõi/hết hạn/website thừa) kèm hướng dẫn cho người mới.
 - Lời bài hát (Lyrics) chạy theo nhạc (file cục bộ / phụ đề YouTube / LRCLIB).

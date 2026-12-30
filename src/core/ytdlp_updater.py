@@ -21,7 +21,7 @@ from src.utils.paths import get_external_ytdlp_path, is_frozen
 logger = logging.getLogger("yt_music.ytdlp_updater")
 
 _LATEST_RELEASE_API = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
-_USER_AGENT = f"YTMusicDesktop/{APP_VERSION}"
+_USER_AGENT = f"MediaDock/{APP_VERSION}"
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
 

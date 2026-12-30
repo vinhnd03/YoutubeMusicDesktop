@@ -1,15 +1,15 @@
 <#
 .SYNOPSIS
-    Build a clean, shareable portable release of YouTube Music Desktop into release\.
+    Build a clean, shareable portable release of MediaDock into release\.
 
 .DESCRIPTION
-    Never touches personal dist\YTMusicDesktop\ data. Runs pytest, builds into
-    release\YTMusicDesktop\ using PyInstaller, verifies required binaries and
+    Never touches personal dist\MediaDock\ data. Runs pytest, builds into
+    release\MediaDock\ using PyInstaller, verifies required binaries and
     absence of personal user data, copies end-user docs/licenses, and creates
     a portable .zip archive with SHA-256 checksum.
 
 .PARAMETER Version
-    Release version label used in the zip filename (default: 1.0.4).
+    Release version label used in the zip filename (default: 1.0.5).
 
 .PARAMETER SkipTests
     Skip running pytest before building.
@@ -20,7 +20,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.0.4",
+    [string]$Version = "1.0.5",
     [switch]$SkipTests,
     [string]$AzureTrustedSigningMetadata = ""
 )
@@ -36,9 +36,9 @@ $ToolDir = Join-Path $ProjectRoot "tool"
 
 $ReleaseRoot = Join-Path $ProjectRoot "release"
 $WorkDir = Join-Path $ReleaseRoot "_work"
-$AppDir = Join-Path $ReleaseRoot "YTMusicDesktop"
-$ExePath = Join-Path $AppDir "YTMusicDesktop.exe"
-$ZipName = "YTMusicDesktop-v$Version-win64-portable.zip"
+$AppDir = Join-Path $ReleaseRoot "MediaDock"
+$ExePath = Join-Path $AppDir "MediaDock.exe"
+$ZipName = "MediaDock-v$Version-win64-portable.zip"
 $ZipPath = Join-Path $ReleaseRoot $ZipName
 
 $RequiredTools = @("ffmpeg.exe", "ffprobe.exe", "deno.exe")
@@ -87,7 +87,7 @@ try {
     }
 
     if (Test-Path $AppDir) {
-        Write-Info "Cleaning previous release\YTMusicDesktop\..."
+        Write-Info "Cleaning previous release\MediaDock\..."
         Remove-Item -Path $AppDir -Recurse -Force
     }
     if (Test-Path $WorkDir) {
@@ -177,7 +177,21 @@ try {
             throw "Bundled tool missing from release: $internalTool\$tool"
         }
     }
-    foreach ($rel in @("_internal\styles\dark.qss", "_internal\styles\light.qss", "_internal\resources\app_icon.ico", "_internal\yt_dlp_ejs")) {
+    $expectedAssets = @(
+        "_internal\styles\dark.qss",
+        "_internal\styles\light.qss",
+        "_internal\resources\app_icon.ico",
+        "_internal\resources\ui_check_white.svg",
+        "_internal\resources\ui_chevron_down_dark.svg",
+        "_internal\resources\ui_chevron_down_light.svg",
+        "_internal\resources\ui_chevron_up_dark.svg",
+        "_internal\resources\ui_chevron_up_light.svg",
+        "_internal\PyQt6\Qt6\bin\Qt6Svg.dll",
+        "_internal\PyQt6\Qt6\plugins\imageformats\qsvg.dll",
+        "_internal\PyQt6\Qt6\plugins\iconengines\qsvgicon.dll",
+        "_internal\yt_dlp_ejs"
+    )
+    foreach ($rel in $expectedAssets) {
         if (-not (Test-Path (Join-Path $AppDir $rel))) {
             throw "Expected bundled asset missing: $rel"
         }
@@ -197,7 +211,7 @@ try {
         Remove-Item -Path $WorkDir -Recurse -Force
     }
 
-    # Compress portable folder into zip preserving top-level YTMusicDesktop\ directory
+    # Compress portable folder into zip preserving top-level MediaDock\ directory
     Write-Info "Creating portable archive: $ZipName ..."
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::CreateFromDirectory(

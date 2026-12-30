@@ -23,7 +23,7 @@ from src.utils.paths import get_deno_path, get_external_ytdlp_path, get_lyrics_c
 
 logger = logging.getLogger("yt_music.lyrics")
 
-_USER_AGENT = f"YTMusicDesktop/{APP_VERSION} (https://github.com/yt-dlp/yt-dlp)"
+_USER_AGENT = f"MediaDock/{APP_VERSION} (https://github.com/yt-dlp/yt-dlp)"
 
 _LRC_LINE_RE = re.compile(r"\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]")
 _VTT_TIME_RE = re.compile(

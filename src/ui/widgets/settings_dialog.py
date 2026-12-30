@@ -109,7 +109,7 @@ class SettingsDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("settings.title"))
-        self.setMinimumWidth(680)
+        self.setMinimumWidth(720)
         self.setMinimumHeight(540)
         self._base_config = config
         self._app_data_dir = Path(app_data_dir) if app_data_dir is not None else None
@@ -546,9 +546,11 @@ class SettingsDialog(QDialog):
         c_form.addRow(tr("settings.cookies_file"), cookies_file_row)
         cookie_layout.addLayout(c_form)
 
-        # 1-Click CDP Cookie Export Controls
-        cdp_row = QHBoxLayout()
-        cdp_row.setSpacing(8)
+        # 1-Click CDP Cookie Export Controls (split across 2 rows so narrow/localized labels never clip)
+        cdp_primary_row = QHBoxLayout()
+        cdp_primary_row.setSpacing(8)
+        cdp_secondary_row = QHBoxLayout()
+        cdp_secondary_row.setSpacing(8)
         self.cookie_login_btn = QPushButton(tr("settings.cookie_login_btn"), cookie_group)
         self.cookie_login_btn.setObjectName("primaryButton")
         self.cookie_login_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -577,14 +579,18 @@ class SettingsDialog(QDialog):
         self.cookie_guide_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.cookie_guide_btn.clicked.connect(self._open_cookie_guide)
 
-        cdp_row.addWidget(self.cookie_login_btn)
-        cdp_row.addWidget(self.cookie_refresh_btn)
-        cdp_row.addWidget(self.cookie_save_now_btn)
-        cdp_row.addWidget(self.cookie_cancel_btn)
-        cdp_row.addWidget(self.cookie_logout_btn)
-        cdp_row.addStretch()
-        cdp_row.addWidget(self.cookie_guide_btn)
-        cookie_layout.addLayout(cdp_row)
+        cdp_primary_row.addWidget(self.cookie_login_btn)
+        cdp_primary_row.addWidget(self.cookie_refresh_btn)
+        cdp_primary_row.addWidget(self.cookie_logout_btn)
+        cdp_primary_row.addStretch()
+
+        cdp_secondary_row.addWidget(self.cookie_save_now_btn)
+        cdp_secondary_row.addWidget(self.cookie_cancel_btn)
+        cdp_secondary_row.addStretch()
+        cdp_secondary_row.addWidget(self.cookie_guide_btn)
+
+        cookie_layout.addLayout(cdp_primary_row)
+        cookie_layout.addLayout(cdp_secondary_row)
 
         self.cookie_beginner_hint = QLabel(tr("settings.cookie_beginner_hint"), cookie_group)
         self.cookie_beginner_hint.setObjectName("mutedLabel")

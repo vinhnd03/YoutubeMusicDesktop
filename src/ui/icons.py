@@ -1,505 +1,150 @@
 from __future__ import annotations
 
 from functools import lru_cache
-
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
-
-
-def _make_painter(pixmap: QPixmap, color: str, stroke: float = 1.9) -> QPainter:
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    pen = QPen(QColor(color), stroke, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-    painter.setPen(pen)
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    return painter
-
-
-def _draw_play(p: QPainter, color: str) -> None:
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color))
-    path = QPainterPath()
-    path.moveTo(7.5, 4.8)
-    path.lineTo(18.0, 11.0)
-    path.lineTo(7.5, 17.2)
-    path.closeSubpath()
-    p.drawPath(path)
-
-
-def _draw_pause(p: QPainter, color: str) -> None:
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color))
-    p.drawRoundedRect(QRectF(6.0, 4.8, 3.6, 12.4), 1.0, 1.0)
-    p.drawRoundedRect(QRectF(12.4, 4.8, 3.6, 12.4), 1.0, 1.0)
-
-
-def _draw_stop(p: QPainter, color: str) -> None:
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color))
-    p.drawRoundedRect(QRectF(5.5, 5.5, 11.0, 11.0), 1.8, 1.8)
-
-
-def _draw_stop_all(p: QPainter, _color: str) -> None:
-    p.drawEllipse(QRectF(3.0, 3.0, 16.0, 16.0))
-    p.setBrush(p.pen().color())
-    p.drawRoundedRect(QRectF(8.0, 8.0, 6.0, 6.0), 1.0, 1.0)
-
-
-def _draw_download(p: QPainter, _color: str) -> None:
-    p.drawLine(QPointF(11.0, 3.8), QPointF(11.0, 13.5))
-    p.drawLine(QPointF(7.0, 10.0), QPointF(11.0, 14.0))
-    p.drawLine(QPointF(15.0, 10.0), QPointF(11.0, 14.0))
-    p.drawLine(QPointF(4.5, 17.5), QPointF(17.5, 17.5))
-
-
-def _draw_settings(p: QPainter, color: str) -> None:
-    p.drawEllipse(QRectF(7.6, 7.6, 6.8, 6.8))
-    p.drawEllipse(QRectF(4.6, 4.6, 12.8, 12.8))
-    pen = QPen(QColor(color), 2.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-    p.setPen(pen)
-    for dx, dy in ((0, -7.8), (0, 7.8), (-7.8, 0), (7.8, 0), (-5.5, -5.5), (5.5, -5.5), (-5.5, 5.5), (5.5, 5.5)):
-        p.drawPoint(QPointF(11.0 + dx, 11.0 + dy))
-
-
-def _draw_folder(p: QPainter, _color: str) -> None:
-    path = QPainterPath()
-    path.moveTo(3.2, 6.5)
-    path.lineTo(8.5, 6.5)
-    path.lineTo(10.3, 8.5)
-    path.lineTo(18.8, 8.5)
-    path.lineTo(18.8, 17.2)
-    path.lineTo(3.2, 17.2)
-    path.closeSubpath()
-    p.drawPath(path)
-
-
-def _draw_refresh(p: QPainter, _color: str) -> None:
-    rect = QRectF(4.3, 4.3, 13.4, 13.4)
-    p.drawArc(rect, 35 * 16, 290 * 16)
-    p.drawLine(QPointF(15.2, 4.2), QPointF(17.8, 7.8))
-    p.drawLine(QPointF(17.8, 7.8), QPointF(13.8, 8.2))
-
-
-def _draw_trash(p: QPainter, _color: str) -> None:
-    p.drawLine(QPointF(4.5, 6.5), QPointF(17.5, 6.5))
-    p.drawLine(QPointF(8.5, 6.5), QPointF(8.5, 4.2))
-    p.drawLine(QPointF(8.5, 4.2), QPointF(13.5, 4.2))
-    p.drawLine(QPointF(13.5, 4.2), QPointF(13.5, 6.5))
-    p.drawRoundedRect(QRectF(6.2, 6.5, 9.6, 11.8), 1.2, 1.2)
-    p.drawLine(QPointF(9.5, 9.6), QPointF(9.5, 15.2))
-    p.drawLine(QPointF(12.5, 9.6), QPointF(12.5, 15.2))
-
-
-def _draw_cancel(p: QPainter, _color: str) -> None:
-    p.drawLine(QPointF(6.2, 6.2), QPointF(15.8, 15.8))
-    p.drawLine(QPointF(15.8, 6.2), QPointF(6.2, 15.8))
-
-
-def _draw_priority(p: QPainter, _color: str) -> None:
-    p.drawLine(QPointF(11.0, 17.2), QPointF(11.0, 5.2))
-    p.drawLine(QPointF(6.5, 9.5), QPointF(11.0, 4.8))
-    p.drawLine(QPointF(15.5, 9.5), QPointF(11.0, 4.8))
-
-
-def _draw_clear(p: QPainter, _color: str) -> None:
-    p.drawLine(QPointF(4.0, 6.5), QPointF(14.5, 6.5))
-    p.drawLine(QPointF(4.0, 11.0), QPointF(12.5, 11.0))
-    p.drawLine(QPointF(4.0, 15.5), QPointF(10.5, 15.5))
-    p.drawLine(QPointF(13.8, 12.8), QPointF(18.2, 17.2))
-    p.drawLine(QPointF(18.2, 12.8), QPointF(13.8, 17.2))
-
-
-def _draw_volume(p: QPainter, _color: str) -> None:
-    path = QPainterPath()
-    path.moveTo(4.0, 8.8)
-    path.lineTo(7.8, 8.8)
-    path.lineTo(12.0, 5.0)
-    path.lineTo(12.0, 17.0)
-    path.lineTo(7.8, 13.2)
-    path.lineTo(4.0, 13.2)
-    path.closeSubpath()
-    p.drawPath(path)
-    p.drawArc(QRectF(11.0, 7.2, 5.2, 7.6), -60 * 16, 120 * 16)
-    p.drawArc(QRectF(12.0, 4.5, 7.2, 13.0), -60 * 16, 120 * 16)
-
-
-def _draw_mute(p: QPainter, _color: str) -> None:
-    path = QPainterPath()
-    path.moveTo(4.0, 8.8)
-    path.lineTo(7.8, 8.8)
-    path.lineTo(12.0, 5.0)
-    path.lineTo(12.0, 17.0)
-    path.lineTo(7.8, 13.2)
-    path.lineTo(4.0, 13.2)
-    path.closeSubpath()
-    p.drawPath(path)
-    p.drawLine(QPointF(14.5, 8.2), QPointF(19.0, 13.8))
-    p.drawLine(QPointF(19.0, 8.2), QPointF(14.5, 13.8))
-
-
-def _draw_search(p: QPainter, _color: str) -> None:
-    p.drawEllipse(QRectF(4.0, 4.0, 10.5, 10.5))
-    p.drawLine(QPointF(13.2, 13.2), QPointF(18.0, 18.0))
-
-
-def _draw_music(p: QPainter, _color: str) -> None:
-    p.drawLine(QPointF(9.0, 16.0), QPointF(9.0, 6.0))
-    p.drawLine(QPointF(17.5, 14.5), QPointF(17.5, 4.5))
-    p.drawLine(QPointF(9.0, 6.0), QPointF(17.5, 4.5))
-    p.drawEllipse(QRectF(4.6, 14.2, 4.8, 3.8))
-    p.drawEllipse(QRectF(13.1, 12.7, 4.8, 3.8))
-
-
-def _draw_video(p: QPainter, _color: str) -> None:
-    p.drawRoundedRect(QRectF(3.0, 6.0, 12.0, 10.0), 1.8, 1.8)
-    path = QPainterPath()
-    path.moveTo(15.2, 9.2)
-    path.lineTo(19.2, 6.8)
-    path.lineTo(19.2, 15.2)
-    path.lineTo(15.2, 12.8)
-    path.closeSubpath()
-    p.drawPath(path)
-
-
-def _draw_prev(p: QPainter, color: str) -> None:
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color))
-    p.drawRoundedRect(QRectF(4.8, 5.2, 2.4, 11.6), 1.0, 1.0)
-    path = QPainterPath()
-    path.moveTo(16.8, 5.2)
-    path.lineTo(8.2, 11.0)
-    path.lineTo(16.8, 16.8)
-    path.closeSubpath()
-    p.drawPath(path)
-
-
-def _draw_next(p: QPainter, color: str) -> None:
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color))
-    p.drawRoundedRect(QRectF(14.8, 5.2, 2.4, 11.6), 1.0, 1.0)
-    path = QPainterPath()
-    path.moveTo(5.2, 5.2)
-    path.lineTo(13.8, 11.0)
-    path.lineTo(5.2, 16.8)
-    path.closeSubpath()
-    p.drawPath(path)
-
-
-def _draw_shuffle(p: QPainter, _color: str) -> None:
-    path1 = QPainterPath()
-    path1.moveTo(3.5, 7.0)
-    path1.lineTo(7.5, 7.0)
-    path1.lineTo(14.5, 15.0)
-    path1.lineTo(18.5, 15.0)
-    p.drawPath(path1)
-    p.drawLine(QPointF(16.2, 12.7), QPointF(18.6, 15.0))
-    p.drawLine(QPointF(16.2, 17.3), QPointF(18.6, 15.0))
-
-    path2 = QPainterPath()
-    path2.moveTo(3.5, 15.0)
-    path2.lineTo(7.5, 15.0)
-    path2.lineTo(9.8, 12.4)
-    p.drawPath(path2)
-
-    path3 = QPainterPath()
-    path3.moveTo(12.2, 9.6)
-    path3.lineTo(14.5, 7.0)
-    path3.lineTo(18.5, 7.0)
-    p.drawPath(path3)
-    p.drawLine(QPointF(16.2, 4.7), QPointF(18.6, 7.0))
-    p.drawLine(QPointF(16.2, 9.3), QPointF(18.6, 7.0))
-
-
-def _draw_repeat(p: QPainter, _color: str) -> None:
-    top = QPainterPath()
-    top.moveTo(4.0, 10.5)
-    top.lineTo(4.0, 8.2)
-    top.quadTo(4.0, 6.2, 6.0, 6.2)
-    top.lineTo(17.8, 6.2)
-    p.drawPath(top)
-    p.drawLine(QPointF(15.4, 3.8), QPointF(18.0, 6.2))
-    p.drawLine(QPointF(15.4, 8.6), QPointF(18.0, 6.2))
-
-    bottom = QPainterPath()
-    bottom.moveTo(18.0, 11.5)
-    bottom.lineTo(18.0, 13.8)
-    bottom.quadTo(18.0, 15.8, 16.0, 15.8)
-    bottom.lineTo(4.2, 15.8)
-    p.drawPath(bottom)
-    p.drawLine(QPointF(6.6, 13.4), QPointF(4.0, 15.8))
-    p.drawLine(QPointF(6.6, 18.2), QPointF(4.0, 15.8))
-
-
-def _draw_repeat_one(p: QPainter, color: str) -> None:
-    _draw_repeat(p, color)
-    p.drawLine(QPointF(11.3, 8.8), QPointF(11.3, 13.2))
-    p.drawLine(QPointF(9.9, 9.7), QPointF(11.3, 8.8))
-
-
-def _draw_image(p: QPainter, _color: str) -> None:
-    p.drawRoundedRect(QRectF(3.2, 4.5, 15.6, 13.0), 1.8, 1.8)
-    p.drawEllipse(QRectF(6.2, 7.2, 2.8, 2.8))
-    path = QPainterPath()
-    path.moveTo(4.5, 15.8)
-    path.lineTo(9.0, 11.4)
-    path.lineTo(12.2, 14.3)
-    path.lineTo(14.8, 11.8)
-    path.lineTo(17.5, 15.8)
-    p.drawPath(path)
-
-
-def _draw_home(p: QPainter, _color: str) -> None:
-    roof = QPainterPath()
-    roof.moveTo(3.2, 10.6)
-    roof.lineTo(11.0, 3.8)
-    roof.lineTo(18.8, 10.6)
-    p.drawPath(roof)
-    body = QPainterPath()
-    body.moveTo(5.6, 9.2)
-    body.lineTo(5.6, 17.8)
-    body.lineTo(16.4, 17.8)
-    body.lineTo(16.4, 9.2)
-    p.drawPath(body)
-    p.drawLine(QPointF(9.6, 17.8), QPointF(9.6, 13.2))
-    p.drawLine(QPointF(12.4, 17.8), QPointF(12.4, 13.2))
-    p.drawLine(QPointF(9.6, 13.2), QPointF(12.4, 13.2))
-
-
-def _draw_external_link(p: QPainter, _color: str) -> None:
-    path = QPainterPath()
-    path.moveTo(10.0, 5.2)
-    path.lineTo(5.2, 5.2)
-    path.lineTo(5.2, 17.2)
-    path.lineTo(16.8, 17.2)
-    path.lineTo(16.8, 12.2)
-    p.drawPath(path)
-    p.drawLine(QPointF(12.4, 4.6), QPointF(17.6, 4.6))
-    p.drawLine(QPointF(17.6, 4.6), QPointF(17.6, 9.8))
-    p.drawLine(QPointF(17.4, 4.8), QPointF(10.4, 11.8))
-
-
-def _draw_clock(p: QPainter, _color: str) -> None:
-    p.drawEllipse(QRectF(3.5, 3.5, 15.0, 15.0))
-    p.drawLine(QPointF(11.0, 6.8), QPointF(11.0, 11.2))
-    p.drawLine(QPointF(11.0, 11.2), QPointF(14.2, 13.0))
-
-
-def _draw_eye(p: QPainter, _color: str) -> None:
-    path = QPainterPath()
-    path.moveTo(2.8, 11.0)
-    path.quadTo(11.0, 4.0, 19.2, 11.0)
-    path.quadTo(11.0, 18.0, 2.8, 11.0)
-    p.drawPath(path)
-    p.drawEllipse(QRectF(8.6, 8.6, 4.8, 4.8))
-
-
-def _draw_calendar(p: QPainter, _color: str) -> None:
-    p.drawRoundedRect(QRectF(3.6, 5.4, 14.8, 13.0), 1.8, 1.8)
-    p.drawLine(QPointF(3.6, 9.6), QPointF(18.4, 9.6))
-    p.drawLine(QPointF(7.6, 3.6), QPointF(7.6, 6.8))
-    p.drawLine(QPointF(14.4, 3.6), QPointF(14.4, 6.8))
-
-
-def _draw_database(p: QPainter, _color: str) -> None:
-    p.drawEllipse(QRectF(4.2, 3.6, 13.6, 4.4))
-    p.drawLine(QPointF(4.2, 5.8), QPointF(4.2, 16.0))
-    p.drawLine(QPointF(17.8, 5.8), QPointF(17.8, 16.0))
-    p.drawArc(QRectF(4.2, 8.8, 13.6, 4.4), 0, -180 * 16)
-    p.drawArc(QRectF(4.2, 13.8, 13.6, 4.4), 0, -180 * 16)
-
-
-def _draw_warning(p: QPainter, _color: str) -> None:
-    path = QPainterPath()
-    path.moveTo(11.0, 3.6)
-    path.lineTo(19.0, 17.8)
-    path.lineTo(3.0, 17.8)
-    path.closeSubpath()
-    p.drawPath(path)
-    p.drawLine(QPointF(11.0, 8.8), QPointF(11.0, 13.0))
-    p.drawPoint(QPointF(11.0, 15.4))
-
-
-def _draw_queue(p: QPainter, _color: str) -> None:
-    p.drawLine(QPointF(4.0, 6.4), QPointF(18.0, 6.4))
-    p.drawLine(QPointF(4.0, 11.2), QPointF(18.0, 11.2))
-    p.drawLine(QPointF(4.0, 16.0), QPointF(12.2, 16.0))
-    p.drawLine(QPointF(15.6, 13.8), QPointF(15.6, 18.2))
-    p.drawLine(QPointF(13.4, 16.0), QPointF(17.8, 16.0))
-
-
-def _draw_info(p: QPainter, _color: str) -> None:
-    p.drawEllipse(QRectF(3.5, 3.5, 15.0, 15.0))
-    p.drawLine(QPointF(11.0, 10.2), QPointF(11.0, 15.2))
-    p.drawPoint(QPointF(11.0, 7.2))
-
-
-def _draw_history(p: QPainter, _color: str) -> None:
-    p.drawArc(QRectF(4.0, 4.0, 14.0, 14.0), 40 * 16, 290 * 16)
-    p.drawLine(QPointF(4.0, 4.6), QPointF(4.0, 8.6))
-    p.drawLine(QPointF(4.0, 8.6), QPointF(8.0, 8.6))
-    p.drawLine(QPointF(11.0, 7.2), QPointF(11.0, 11.4))
-    p.drawLine(QPointF(11.0, 11.4), QPointF(13.8, 13.2))
-
-
-def _draw_playlist(p: QPainter, _color: str) -> None:
-    p.drawLine(QPointF(3.6, 6.2), QPointF(13.8, 6.2))
-    p.drawLine(QPointF(3.6, 10.8), QPointF(12.2, 10.8))
-    p.drawLine(QPointF(3.6, 15.4), QPointF(10.0, 15.4))
-    p.drawLine(QPointF(16.6, 15.0), QPointF(16.6, 6.0))
-    p.drawLine(QPointF(16.6, 6.0), QPointF(19.2, 7.4))
-    p.drawEllipse(QRectF(12.6, 13.6, 4.2, 3.2))
-
-
-def _draw_plus(p: QPainter, _color: str) -> None:
-    p.drawLine(QPointF(11.0, 4.5), QPointF(11.0, 17.5))
-    p.drawLine(QPointF(4.5, 11.0), QPointF(17.5, 11.0))
-
-
-def _draw_arrow_up(p: QPainter, _color: str) -> None:
-    p.drawLine(QPointF(11.0, 17.2), QPointF(11.0, 4.8))
-    p.drawLine(QPointF(6.2, 9.6), QPointF(11.0, 4.8))
-    p.drawLine(QPointF(15.8, 9.6), QPointF(11.0, 4.8))
-
-
-def _draw_arrow_down(p: QPainter, _color: str) -> None:
-    p.drawLine(QPointF(11.0, 4.8), QPointF(11.0, 17.2))
-    p.drawLine(QPointF(6.2, 12.4), QPointF(11.0, 17.2))
-    p.drawLine(QPointF(15.8, 12.4), QPointF(11.0, 17.2))
-
-
-def _draw_edit(p: QPainter, _color: str) -> None:
-    path = QPainterPath()
-    path.moveTo(4.2, 17.8)
-    path.lineTo(5.0, 13.8)
-    path.lineTo(14.8, 4.0)
-    path.lineTo(18.0, 7.2)
-    path.lineTo(8.2, 17.0)
-    path.closeSubpath()
-    p.drawPath(path)
-    p.drawLine(QPointF(12.6, 6.2), QPointF(15.8, 9.4))
-
-
-def _draw_mini_player(p: QPainter, _color: str) -> None:
-    p.drawRoundedRect(QRectF(3.2, 4.4, 15.6, 13.2), 2.0, 2.0)
-    p.drawRoundedRect(QRectF(10.6, 10.6, 6.2, 5.0), 1.0, 1.0)
-
-
-def _draw_eq(p: QPainter, _color: str) -> None:
-    for x, y_top, y_bot, knob_y in ((6.0, 4.5, 17.5, 9.0), (11.0, 4.5, 17.5, 13.0), (16.0, 4.5, 17.5, 7.5)):
-        p.drawLine(QPointF(x, y_top), QPointF(x, y_bot))
-        p.setBrush(p.pen().color())
-        p.drawEllipse(QPointF(x, knob_y), 1.8, 1.8)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-
-
-def _draw_lyrics(p: QPainter, _color: str) -> None:
-    p.drawRoundedRect(QRectF(4.0, 3.6, 14.0, 14.8), 1.8, 1.8)
-    p.drawLine(QPointF(7.2, 7.8), QPointF(14.8, 7.8))
-    p.drawLine(QPointF(7.2, 11.2), QPointF(14.8, 11.2))
-    p.drawLine(QPointF(7.2, 14.6), QPointF(12.0, 14.6))
-
-
-def _draw_help(p: QPainter, _color: str) -> None:
-    p.drawEllipse(QRectF(3.4, 3.4, 15.2, 15.2))
-    arc = QPainterPath()
-    arc.moveTo(8.5, 8.6)
-    arc.quadTo(8.8, 6.2, 11.0, 6.2)
-    arc.quadTo(13.4, 6.2, 13.4, 8.4)
-    arc.quadTo(13.4, 10.2, 11.0, 10.8)
-    arc.lineTo(11.0, 12.2)
-    p.drawPath(arc)
-    p.drawPoint(QPointF(11.0, 15.2))
-
-
-def _draw_fullscreen(p: QPainter, _color: str) -> None:
-    for sx, sy, dx, dy in ((4.0, 4.0, 4.5, 4.5), (18.0, 4.0, -4.5, 4.5), (4.0, 18.0, 4.5, -4.5), (18.0, 18.0, -4.5, -4.5)):
-        p.drawLine(QPointF(sx, sy), QPointF(sx + dx, sy))
-        p.drawLine(QPointF(sx, sy), QPointF(sx, sy + dy))
-
-
-def _draw_pin(p: QPainter, _color: str) -> None:
-    p.drawLine(QPointF(8.0, 4.2), QPointF(14.0, 4.2))
-    p.drawLine(QPointF(9.0, 4.2), QPointF(8.0, 10.5))
-    p.drawLine(QPointF(13.0, 4.2), QPointF(14.0, 10.5))
-    p.drawLine(QPointF(6.5, 10.5), QPointF(15.5, 10.5))
-    p.drawLine(QPointF(11.0, 10.5), QPointF(11.0, 18.2))
-
-
-def _draw_expand(p: QPainter, _color: str) -> None:
-    p.drawRoundedRect(QRectF(3.5, 3.5, 15.0, 15.0), 2.0, 2.0)
-    p.drawLine(QPointF(11.0, 11.0), QPointF(16.0, 6.0))
-    p.drawLine(QPointF(12.2, 6.0), QPointF(16.0, 6.0))
-    p.drawLine(QPointF(16.0, 6.0), QPointF(16.0, 9.8))
-
-
-_DRAWERS = {
-    "play": _draw_play,
-    "pause": _draw_pause,
-    "stop": _draw_stop,
-    "stop_all": _draw_stop_all,
-    "download": _draw_download,
-    "settings": _draw_settings,
-    "folder": _draw_folder,
-    "refresh": _draw_refresh,
-    "trash": _draw_trash,
-    "cancel": _draw_cancel,
-    "priority": _draw_priority,
-    "clear": _draw_clear,
-    "volume": _draw_volume,
-    "mute": _draw_mute,
-    "search": _draw_search,
-    "music": _draw_music,
-    "video": _draw_video,
-    "prev": _draw_prev,
-    "next": _draw_next,
-    "shuffle": _draw_shuffle,
-    "repeat": _draw_repeat,
-    "repeat_one": _draw_repeat_one,
-    "image": _draw_image,
-    "home": _draw_home,
-    "external_link": _draw_external_link,
-    "clock": _draw_clock,
-    "eye": _draw_eye,
-    "calendar": _draw_calendar,
-    "database": _draw_database,
-    "warning": _draw_warning,
-    "queue": _draw_queue,
-    "info": _draw_info,
-    "history": _draw_history,
-    "playlist": _draw_playlist,
-    "plus": _draw_plus,
-    "arrow_up": _draw_arrow_up,
-    "arrow_down": _draw_arrow_down,
-    "edit": _draw_edit,
-    "mini_player": _draw_mini_player,
-    "eq": _draw_eq,
-    "lyrics": _draw_lyrics,
-    "help": _draw_help,
-    "fullscreen": _draw_fullscreen,
-    "pin": _draw_pin,
-    "expand": _draw_expand,
+import html
+import math
+
+from PyQt6.QtCore import QByteArray, QRect, QRectF, QSize, Qt
+from PyQt6.QtGui import QIcon, QIconEngine, QPainter, QPixmap
+from PyQt6.QtSvg import QSvgRenderer
+
+# Official Lucide SVG icon inner paths (24x24 viewBox, MIT License).
+# Kept as `_DRAWERS` for backwards compatibility with callers/tests.
+_DRAWERS: dict[str, str] = {
+    'play': '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />',
+    'pause': '<rect x="14" y="3" width="5" height="18" rx="1" /> <rect x="5" y="3" width="5" height="18" rx="1" />',
+    'stop': '<rect width="18" height="18" x="3" y="3" rx="2" />',
+    'stop_all': '<circle cx="12" cy="12" r="10" /> <rect x="9" y="9" width="6" height="6" rx="1" />',
+    'download': '<path d="M12 15V3" /> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <path d="m7 10 5 5 5-5" />',
+    'settings': '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" />',
+    'folder': '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />',
+    'refresh': '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" />',
+    'trash': '<path d="M10 11v6" /> <path d="M14 11v6" /> <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /> <path d="M3 6h18" /> <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />',
+    'cancel': '<path d="M18 6 6 18" /> <path d="m6 6 12 12" />',
+    'priority': '<path d="M5 3h14" /> <path d="m18 13-6-6-6 6" /> <path d="M12 7v14" />',
+    'clear': '<path d="M16 5H3" /> <path d="M11 12H3" /> <path d="M16 19H3" /> <path d="m15.5 9.5 5 5" /> <path d="m20.5 9.5-5 5" />',
+    'volume': '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /> <path d="M16 9a5 5 0 0 1 0 6" /> <path d="M19.364 18.364a9 9 0 0 0 0-12.728" />',
+    'mute': '<path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z" /> <path d="m16.5 14.5 5-5" /> <path d="m16.5 9.5 5 5" />',
+    'search': '<path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" />',
+    'music': '<path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19" /> <circle cx="18" cy="16" r="3" /> <circle cx="6" cy="19" r="3" />',
+    'video': '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5" /> <rect x="2" y="6" width="14" height="12" rx="2" />',
+    'prev': '<path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z" /> <path d="M3 20V4" />',
+    'next': '<path d="M21 4v16" /> <path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" />',
+    'shuffle': '<path d="m18 14 4 4-4 4" /> <path d="m18 2 4 4-4 4" /> <path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22" /> <path d="M2 6h1.972a4 4 0 0 1 3.6 2.2" /> <path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45" />',
+    'repeat': '<path d="m17 2 4 4-4 4" /> <path d="M3 11v-1a4 4 0 0 1 4-4h14" /> <path d="m7 22-4-4 4-4" /> <path d="M21 13v1a4 4 0 0 1-4 4H3" />',
+    'repeat_one': '<path d="m17 2 4 4-4 4" /> <path d="M3 11v-1a4 4 0 0 1 4-4h14" /> <path d="m7 22-4-4 4-4" /> <path d="M21 13v1a4 4 0 0 1-4 4H3" /> <path d="M11 10h1v4" />',
+    'image': '<rect width="18" height="18" x="3" y="3" rx="2" ry="2" /> <circle cx="9" cy="9" r="2" /> <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />',
+    'home': '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />',
+    'external_link': '<path d="M15 3h6v6" /> <path d="M10 14 21 3" /> <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />',
+    'clock': '<circle cx="12" cy="12" r="10" /> <path d="M12 6v6l4 2" />',
+    'eye': '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /> <circle cx="12" cy="12" r="3" />',
+    'calendar': '<path d="M8 2v3" /> <path d="M16 2v3" /> <rect x="3" y="3" width="18" height="18" rx="2" /> <path d="M3 9h18" />',
+    'database': '<ellipse cx="12" cy="5" rx="9" ry="3" /> <path d="M3 5v14a9 3 0 0 0 18 0V5" /> <path d="M3 12a9 3 0 0 0 18 0" />',
+    'warning': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" />',
+    'queue': '<path d="M16 5H3" /> <path d="M11 12H3" /> <path d="M16 19H3" /> <path d="M18 9v6" /> <path d="M21 12h-6" />',
+    'info': '<circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" />',
+    'history': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /> <path d="M3 3v5h5" /> <path d="M12 7v5l4 2" />',
+    'playlist': '<path d="M16 5H3" /> <path d="M11 12H3" /> <path d="M11 19H3" /> <path d="M21 16V5" /> <circle cx="18" cy="16" r="3" />',
+    'plus': '<path d="M5 12h14" /> <path d="M12 5v14" />',
+    'arrow_up': '<path d="m5 12 7-7 7 7" /> <path d="M12 19V5" />',
+    'arrow_down': '<path d="M12 5v14" /> <path d="m19 12-7 7-7-7" />',
+    'edit': '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /> <path d="m15 5 4 4" />',
+    'mini_player': '<path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4" /> <rect width="10" height="7" x="12" y="13" rx="2" />',
+    'eq': '<path d="M10 8h4" /> <path d="M12 21v-9" /> <path d="M12 8V3" /> <path d="M17 16h4" /> <path d="M19 12V3" /> <path d="M19 21v-5" /> <path d="M3 14h4" /> <path d="M5 10V3" /> <path d="M5 21v-7" />',
+    'lyrics': '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" />',
+    'help': '<circle cx="12" cy="12" r="10" /> <path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5" /> <path d="M12 17h.01" />',
+    'fullscreen': '<path d="M8 3H5a2 2 0 0 0-2 2v3" /> <path d="M21 8V5a2 2 0 0 0-2-2h-3" /> <path d="M3 16v3a2 2 0 0 0 2 2h3" /> <path d="M16 21h3a2 2 0 0 0 2-2v-3" />',
+    'pin': '<path d="M12 17v5" /> <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />',
+    'expand': '<path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6" /> <path d="m21 3-9 9" /> <path d="M15 3h6v6" />',
 }
+
+# Transport icons rendered solid/filled for better visual weight at small sizes.
+_FILLED_ICONS: frozenset[str] = frozenset({"play", "pause", "stop", "prev", "next"})
+
+
+def _build_svg(name: str, color: str, stroke_width: float = 1.9) -> bytes:
+    inner = _DRAWERS.get(name)
+    if not inner:
+        return b""
+    safe_color = html.escape(color, quote=True)
+    if name in _FILLED_ICONS:
+        # Use stroke=color on prev/next so the vertical bar path renders cleanly alongside the filled triangle.
+        sw = 2.0 if name in ("prev", "next") else 1.4
+        attrs = (
+            f'fill="{safe_color}" stroke="{safe_color}" stroke-width="{sw}" '
+            f'stroke-linecap="round" stroke-linejoin="round"'
+        )
+    else:
+        attrs = (
+            f'fill="none" stroke="{safe_color}" stroke-width="{stroke_width}" '
+            f'stroke-linecap="round" stroke-linejoin="round"'
+        )
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" {attrs}>'
+        f"{inner}</svg>"
+    ).encode("utf-8")
+
+
+class _SvgIconEngine(QIconEngine):
+    """Vector QIconEngine that renders Lucide SVG at exact physical device pixels."""
+
+    def __init__(self, svg_bytes: bytes, default_size: int = 22) -> None:
+        super().__init__()
+        self._svg_bytes = svg_bytes
+        self._default_size = max(1, int(default_size))
+        self._renderer = QSvgRenderer(QByteArray(svg_bytes)) if svg_bytes else None
+
+    def paint(self, painter: QPainter, rect: QRect, mode: QIcon.Mode, state: QIcon.State) -> None:
+        if self._renderer is None or not self._renderer.isValid() or rect.isEmpty():
+            return
+        painter.save()
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            if mode == QIcon.Mode.Disabled:
+                painter.setOpacity(painter.opacity() * 0.4)
+            self._renderer.render(painter, QRectF(rect))
+        finally:
+            painter.restore()
+
+    def pixmap(self, size: QSize, mode: QIcon.Mode, state: QIcon.State) -> QPixmap:
+        return self.scaledPixmap(size, mode, state, 1.0)
+
+    def scaledPixmap(self, size: QSize, mode: QIcon.Mode, state: QIcon.State, scale: float) -> QPixmap:
+        dpr = max(1.0, float(scale))
+        log_w = max(1, size.width())
+        log_h = max(1, size.height())
+        phys_w = max(1, math.ceil(log_w * dpr))
+        phys_h = max(1, math.ceil(log_h * dpr))
+        pm = QPixmap(phys_w, phys_h)
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pm)
+        try:
+            self.paint(painter, QRect(0, 0, log_w, log_h), mode, state)
+        finally:
+            painter.end()
+        return pm
+
+    def clone(self) -> QIconEngine:
+        return _SvgIconEngine(self._svg_bytes, self._default_size)
+
+    def availableSizes(
+        self,
+        mode: QIcon.Mode = QIcon.Mode.Normal,
+        state: QIcon.State = QIcon.State.Off,
+    ) -> list[QSize]:
+        return [QSize(self._default_size, self._default_size)]
 
 
 def theme_icon_color(theme: str) -> str:
     return "#1f2937" if theme == "light" else "#e6e9ef"
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=256)
 def get_icon(name: str, color: str = "#e6e9ef", size: int = 22) -> QIcon:
-    """Render and cache a crisp anti-aliased QPainter vector icon."""
-    drawer = _DRAWERS.get(name)
-    pixmap = QPixmap(size, size)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    if drawer is None:
-        return QIcon(pixmap)
-
-    painter = _make_painter(pixmap, color)
-    try:
-        if size != 22:
-            scale = size / 22.0
-            painter.scale(scale, scale)
-        drawer(painter, color)
-    finally:
-        painter.end()
-    return QIcon(pixmap)
+    """Return a crisp HiDPI vector QIcon backed by QSvgRenderer."""
+    svg_bytes = _build_svg(name, color)
+    if not svg_bytes:
+        return QIcon()
+    return QIcon(_SvgIconEngine(svg_bytes, default_size=size))

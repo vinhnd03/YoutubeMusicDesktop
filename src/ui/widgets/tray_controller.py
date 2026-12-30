@@ -4,7 +4,7 @@ from typing import Optional
 
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtGui import QAction, QIcon
-from PyQt6.QtWidgets import QMenu, QSystemTrayIcon
+from PyQt6.QtWidgets import QMenu, QSystemTrayIcon, QWidget
 
 from src.i18n import tr
 from src.utils.paths import get_resource_path
@@ -27,6 +27,7 @@ class TrayController(QObject):
         self._available = QSystemTrayIcon.isSystemTrayAvailable()
         self._current_title = ""
         self._is_playing = False
+        self._window_visible = True
         self._tray: Optional[QSystemTrayIcon] = None
         self._menu: Optional[QMenu] = None
         if not self._available:
@@ -38,7 +39,7 @@ class TrayController(QObject):
         self._tray = QSystemTrayIcon(icon, parent)
         self._tray.setToolTip(tr("tray.tooltip"))
 
-        self._menu = QMenu()
+        self._menu = QMenu(parent if isinstance(parent, QWidget) else None)
         self._title_action = QAction(tr("tray.no_track"), self._menu)
         self._title_action.setEnabled(False)
         self._menu.addAction(self._title_action)
@@ -113,8 +114,9 @@ class TrayController(QObject):
             self._play_pause_action.setText(tr("tray.play_pause"))
 
     def update_window_visible(self, visible: bool) -> None:
+        self._window_visible = bool(visible)
         if self._tray is not None:
-            self._show_action.setText(tr("tray.hide_window") if visible else tr("tray.show_window"))
+            self._show_action.setText(tr("tray.hide_window") if self._window_visible else tr("tray.show_window"))
 
     def retranslate_ui(self) -> None:
         if self._tray is None:
@@ -125,6 +127,7 @@ class TrayController(QObject):
         self._play_pause_action.setText(tr("tray.play_pause"))
         self._prev_action.setText(tr("tray.prev"))
         self._next_action.setText(tr("tray.next"))
+        self._show_action.setText(tr("tray.hide_window") if self._window_visible else tr("tray.show_window"))
         self._mini_action.setText(tr("tray.mini_player"))
         self._sleep_menu.setTitle(tr("tray.sleep_menu"))
         for act, key, _mins in self._sleep_actions:
@@ -134,6 +137,20 @@ class TrayController(QObject):
     def hide(self) -> None:
         if self._tray is not None:
             self._tray.hide()
+
+    def cleanup(self) -> None:
+        """Hide tray icon and release context menu cleanly so no ghost icon lingers."""
+        if self._menu is not None:
+            if self._menu.isVisible():
+                self._menu.close()
+        if self._tray is not None:
+            self._tray.hide()
+            self._tray.setContextMenu(None)
+            self._tray.deleteLater()
+            self._tray = None
+        if self._menu is not None:
+            self._menu.deleteLater()
+            self._menu = None
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (

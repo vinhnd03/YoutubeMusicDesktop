@@ -1,4 +1,4 @@
-# YouTube Music Desktop
+# MediaDock
 
 [English](./README.md) | **Tiếng Việt**
 
@@ -38,9 +38,9 @@
 │   ├── resources/           # Icon ứng dụng, ảnh bìa mặc định, asset UI
 │   ├── ui/                  # MainWindow, widgets, icons, theme Dark/Light QSS
 │   └── utils/               # Đường dẫn, log, chuẩn hóa tên file, thao tác file
-├── tests/                   # Bộ kiểm thử pytest (24 file test)
+├── tests/                   # Bộ kiểm thử pytest (35 file test)
 ├── tool/                    # Thư mục công cụ local (các file .exe được ignore khỏi Git)
-├── build.spec               # Cấu hình PyInstaller (YTMusicDesktop.exe)
+├── build.spec               # Cấu hình PyInstaller (MediaDock.exe)
 ├── build.ps1 / build.bat    # Build local (tự sao lưu dữ liệu người dùng trong dist\)
 ├── release.ps1              # Build bản release sạch + nén zip + tạo mã SHA-256
 ├── HUONG_DAN.txt            # Hướng dẫn sử dụng bản portable (Tiếng Việt)
@@ -88,7 +88,7 @@ Xem chi tiết tại [tool/README.md](./tool/README.md). Các file nhị phân `
 
 ## Cấu hình (`config.json`)
 
-Ứng dụng chạy ở chế độ **Portable**, tự tạo `config.json`, `app.db`, `downloads\` và `logs\app.log` ngay cạnh `main.py` (hoặc cạnh `YTMusicDesktop.exe`).
+Ứng dụng chạy ở chế độ **Portable**, tự tạo `config.json`, `app.db`, `downloads\` và `logs\app.log` ngay cạnh `main.py` (hoặc cạnh `MediaDock.exe`).
 
 | Khóa | Mô tả | Mặc định |
 |---|---|---|
@@ -114,7 +114,7 @@ Xem chi tiết tại [tool/README.md](./tool/README.md). Các file nhị phân `
 
 ## Build & Đóng gói (`.exe` Windows)
 
-### Build nội bộ (`dist\YTMusicDesktop\`)
+### Build nội bộ (`dist\MediaDock\`)
 
 Tự giữ nguyên dữ liệu cá nhân (`app.db`, `config.json`, `downloads\`, `logs\`) khi build lại:
 
@@ -130,7 +130,7 @@ Các cờ hỗ trợ: `-Clean`, `-ResetData`, `-SkipTests`, `-Launch`.
 Build độc lập không dính dữ liệu cá nhân, tự chép `HUONG_DAN.txt`, `GUIDE_EN.txt`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, nén `.zip` và xuất mã kiểm tra `.sha256`:
 
 ```powershell
-.\release.ps1 -Version 1.0.4
+.\release.ps1 -Version 1.0.5
 ```
 
 ## Hướng dẫn lấy Cookie YouTube (Cho người mới bắt đầu)

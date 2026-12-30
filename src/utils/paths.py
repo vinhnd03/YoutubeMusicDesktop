@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-APP_NAME = "YTMusicDesktop"
+APP_NAME = "MediaDock"
 
 
 def is_frozen() -> bool:

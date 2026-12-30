@@ -2,7 +2,7 @@ from __future__ import annotations
 
 STRINGS_VI: dict[str, str] = {
     # App & Common
-    "app.title": "YouTube Music Desktop",
+    "app.title": "MediaDock",
     "common.all": "Tất cả",
     "common.music": "Nhạc",
     "common.video": "Video",
@@ -601,7 +601,7 @@ STRINGS_VI: dict[str, str] = {
     "mini.no_track": "Chưa có bài",
 
     # System Tray
-    "tray.tooltip": "YouTube Music Desktop",
+    "tray.tooltip": "MediaDock",
     "tray.no_track": "Chưa phát bài nào",
     "tray.show_window": "Hiện cửa sổ",
     "tray.hide_window": "Ẩn xuống khay",
@@ -612,12 +612,12 @@ STRINGS_VI: dict[str, str] = {
     "tray.sleep_menu": "Hẹn giờ tắt",
     "tray.quit": "Thoát hẳn",
     "tray.hidden_title": "Đang chạy nền",
-    "tray.hidden_msg": "YouTube Music Desktop vẫn đang phát ở khay hệ thống. Chuột phải vào icon để thoát hẳn.",
+    "tray.hidden_msg": "MediaDock vẫn đang phát ở khay hệ thống. Chuột phải vào icon để thoát hẳn.",
 
     # Video Stage
     "video.open_external": "Mở bằng app ngoài",
     "video.open_external_tip": "Mở video bằng trình phát mặc định của Windows",
-    "video.fullscreen_tip": "Bật/tắt toàn màn hình (nhấp đúp hoặc Esc để thoát)",
+    "video.fullscreen_tip": "Bật/tắt toàn màn hình (F, nhấp đúp hoặc Esc để thoát)",
     "video.codec_error": "Không thể giải mã video ngay trong app: {error}",
 
     # Equalizer & Loudness
